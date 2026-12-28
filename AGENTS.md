@@ -5,8 +5,8 @@ this repository.
 
 ## 1. Project Overview
 
-This repository contains a Doctor--Patient Appointment Booking
-Application. Build it incrementally, prioritize complete and secure
+This repository contains Medrella, a doctor-patient appointment booking
+application. Build it incrementally, prioritize complete and secure
 end-to-end workflows, and follow the existing repository structure
 instead of creating parallel implementations.
 

@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Medrella | Healthcare appointments, made simpler",
+  title: "Medrella",
   description: "Find a doctor, book your appointment, and manage your appointments in one place.",
 };
 
