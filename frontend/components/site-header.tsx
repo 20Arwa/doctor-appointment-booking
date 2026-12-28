@@ -16,9 +16,6 @@ export function SiteHeader() {
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-background/90 backdrop-blur">
       <div className="mx-auto flex min-h-16 w-full max-w-7xl items-center justify-between gap-4 px-6 sm:px-10 lg:px-12">
-        {/* <Link href="/" aria-label="Medrella home" className="text-xl font-semibold tracking-tight text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
-          Medrellafgdg<span className="text-primary">.</span>
-        </Link> */}
         <Link
           href="/"
           aria-label="Medrella home"
