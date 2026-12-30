@@ -1,7 +1,8 @@
 const { AppointmentError } = require("./appointmentService");
+const { DEFAULT_APPLICATION_TIME_ZONE, wallTimeToInstant } = require("../utils/schedulingTime");
 
-function refundPolicyPercentage(appointment, now = Date.now()) {
-  const appointmentTime = new Date(`${appointment.date}T${String(appointment.start_time).slice(0, 8)}+05:30`).getTime();
+function refundPolicyPercentage(appointment, now = Date.now(), timeZone = DEFAULT_APPLICATION_TIME_ZONE) {
+  const appointmentTime = wallTimeToInstant(appointment.date, String(appointment.start_time).slice(0, 8), timeZone)?.getTime();
   if (!Number.isFinite(appointmentTime)) return 0;
   const hoursBefore = (appointmentTime - Number(now)) / 3600000;
   if (hoursBefore < 0) return 0;
@@ -10,16 +11,16 @@ function refundPolicyPercentage(appointment, now = Date.now()) {
   return 0;
 }
 
-function refundPolicyAmount(paymentAmount, appointment, now = Date.now()) {
+function refundPolicyAmount(paymentAmount, appointment, now = Date.now(), timeZone = DEFAULT_APPLICATION_TIME_ZONE) {
   const amountPaise = Math.round(Number(paymentAmount) * 100);
   if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) return 0;
-  const percentage = refundPolicyPercentage(appointment, now);
+  const percentage = refundPolicyPercentage(appointment, now, timeZone);
   if (percentage === 100) return amountPaise;
   if (percentage === 50) return Math.round(amountPaise / 2);
   return 0;
 }
 
-function createRefundService({ database, stripe, logger = console, now = Date.now, reconcileAssistantAction = async () => {} }) {
+function createRefundService({ database, stripe, logger = console, now = Date.now, timeZone = DEFAULT_APPLICATION_TIME_ZONE, reconcileAssistantAction = async () => {} }) {
   async function withTransaction(operation) {
     const client = await database.connect();
     let started = false;
@@ -154,7 +155,7 @@ function createRefundService({ database, stripe, logger = console, now = Date.no
            FROM refunds WHERE idempotency_key = $1`, [idempotencyKey, payment.provider_payment_id],
         );
         if (existing.rows[0]) return existing.rows[0];
-        const desiredMinor = refundPolicyAmount(payment.amount, payment, now());
+        const desiredMinor = refundPolicyAmount(payment.amount, payment, now(), timeZone);
         const refunds = await client.query(
           `SELECT COALESCE(SUM(amount) FILTER (WHERE status = 'processed'), 0)::text AS processed,
                   COALESCE(SUM(amount) FILTER (WHERE status = 'pending'), 0)::text AS pending
@@ -224,7 +225,7 @@ function createRefundService({ database, stripe, logger = console, now = Date.no
     }
 
     const previewNow = now();
-    const refundPercentage = refundPolicyPercentage(row, previewNow);
+    const refundPercentage = refundPolicyPercentage(row, previewNow, timeZone);
     const originalPayment = row.payment_id ? {
       amount: row.payment_amount,
       currency: row.currency.trim(),
@@ -233,7 +234,7 @@ function createRefundService({ database, stripe, logger = console, now = Date.no
     const paymentEligible = ["captured", "partially_refunded"].includes(row.payment_status)
       && row.provider === "stripe" && Boolean(row.provider_payment_id);
     const targetRefundMinorUnits = paymentEligible
-      ? refundPolicyAmount(row.payment_amount, row, previewNow)
+      ? refundPolicyAmount(row.payment_amount, row, previewNow, timeZone)
       : 0;
     const processedRefundMinorUnits = Math.round(Number(row.processed_refunds) * 100);
     const pendingRefundMinorUnits = Math.round(Number(row.pending_refunds) * 100);

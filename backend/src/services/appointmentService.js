@@ -1,7 +1,7 @@
-const { localDateTime, slotStartsInFuture } = require("../utils/schedulingTime");
+const { DEFAULT_APPLICATION_TIME_ZONE, localDateTime, slotStartsInFuture } = require("../utils/schedulingTime");
 const { appointmentEventKey } = require("./notificationDeliveryService");
 
-async function enqueueAppointmentNotification(client, eventType, appointment, actorRole, timeZone = "Asia/Kolkata") {
+async function enqueueAppointmentNotification(client, eventType, appointment, actorRole, timeZone = DEFAULT_APPLICATION_TIME_ZONE) {
   const eventKey = appointmentEventKey(eventType, appointment);
   const payload = Object.fromEntries([
     "id", "updated_at", "reschedule_version", "patient_user_id", "doctor_user_id",
@@ -299,7 +299,7 @@ async function readAcceptedAssistedAppointment(client, appointmentId, suggestion
   return appointment;
 }
 
-async function listAppointments(database, user, filters, timeZone = "Asia/Kolkata") {
+async function listAppointments(database, user, filters, timeZone = DEFAULT_APPLICATION_TIME_ZONE) {
   let ownership;
   if (user.role === "patient") {
     ownership = "p.user_id = $1";
@@ -395,7 +395,7 @@ async function getDoctorAppointmentPatientId(database, user, appointmentId) {
   return { patient_id: result.rows[0].patient_id };
 }
 
-async function listDoctorPatientAppointments(database, user, patientId, filters, timeZone = "Asia/Kolkata") {
+async function listDoctorPatientAppointments(database, user, patientId, filters, timeZone = DEFAULT_APPLICATION_TIME_ZONE) {
   await requireDoctorPatientRelationship(database, user, patientId);
   const values = [user.id, patientId];
   const where = ["d.user_id = $1", "p.id = $2"];

@@ -1,4 +1,5 @@
 const { localDateTime, slotStartsInFuture } = require("../utils/schedulingTime");
+const env = require("../config/env");
 const { failForProtectedAppointments, findProtectedAppointmentsForAvailability } = require("../services/scheduleProtectionService");
 
 const AVAILABILITY_REFERENCE_CONSTRAINTS = new Set([
@@ -342,7 +343,7 @@ async function deleteDoctorSlot(_request, response, next) {
     // Booking and payment reservation flows lock the slot before this doctor-scoped advisory lock.
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [ownership.doctorId]);
     const protectedAppointments = await findProtectedAppointmentsForAvailability(
-      client, slotId, response.locals.applicationTimezone || "Asia/Kolkata",
+      client, slotId, response.locals.applicationTimezone || env.APPLICATION_TIMEZONE,
     );
     if (failForProtectedAppointments(response, protectedAppointments)) {
       await client.query("ROLLBACK");

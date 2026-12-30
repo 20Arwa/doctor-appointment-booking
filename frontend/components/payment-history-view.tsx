@@ -1,6 +1,6 @@
 import type { PatientPaymentHistoryItem } from "@/lib/profile-api";
 import { ExternalLink } from "lucide-react";
-import { formatInstantDate } from "@/lib/date-format";
+import { CLINIC_TIME_ZONE, formatClinicWallTime, formatDateOnly, formatInstantDateTime } from "@/lib/date-format";
 
 const paymentStatusLabels: Record<PatientPaymentHistoryItem["status"], string> = {
   created: "Created",
@@ -51,9 +51,11 @@ export function formatPaymentAmount(amount: string | number, currency: string) {
 
 function formatDate(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Date unavailable" : `${formatInstantDate(date)} · ${new Intl.DateTimeFormat("en-GB", {
-    hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata",
-  }).format(date)}`;
+  return Number.isNaN(date.getTime()) ? "Date unavailable" : formatInstantDateTime(date, CLINIC_TIME_ZONE);
+}
+
+function formatAppointmentDateTime(date: string, time: string) {
+  return `${formatDateOnly(date)} · ${formatClinicWallTime(time)}`;
 }
 
 function refundAmount(refunds: PatientPaymentHistoryItem["refunds"], currency: string) {
@@ -109,7 +111,7 @@ export function PaymentHistoryView({ payments, loading, error, onRetry, hasMore,
 
               {payment.appointment && <div className="mt-3 border-t border-border pt-3">
                 <h3 className="text-sm font-semibold text-foreground">Appointment</h3>
-                <p className="mt-0.5 text-sm text-muted-foreground">{formatDate(`${payment.appointment.date}T${payment.appointment.start_time}+05:30`)} IST</p>
+                <p className="mt-0.5 text-sm text-muted-foreground">{formatAppointmentDateTime(payment.appointment.date, payment.appointment.start_time)} Riyadh time</p>
                 {payment.appointment.doctor && <p className="mt-0.5 text-sm text-muted-foreground">Dr. {payment.appointment.doctor.first_name} {payment.appointment.doctor.last_name} · {payment.appointment.doctor.specialty}</p>}
               </div>}
 

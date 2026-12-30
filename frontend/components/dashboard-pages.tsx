@@ -9,33 +9,21 @@ import { PatientDashboardContent } from "@/components/patient-dashboard-content"
 import { QueueStatusBadge } from "@/components/queue-status-badge";
 import { AssistantConversationHistory } from "@/components/assistant-conversation-history";
 import { callNextQueuePatient, completeQueueConsultation, getAppointments, getDoctorQueue, type DoctorQueue, type PatientAppointment } from "@/lib/profile-api";
-import { formatInstantDate } from "@/lib/date-format";
-
-const APPLICATION_TIME_ZONE = "Asia/Kolkata";
+import { clinicDateTime, formatClinicWallTime, formatDateOnly, formatInstantDate, formatInstantDateTime, isClinicWallTimeAfter } from "@/lib/date-format";
 
 function appointmentStart(appointment: Pick<PatientAppointment, "date" | "start_time">) {
-  const value = new Date(`${appointment.date}T${appointment.start_time}+05:30`);
-  return Number.isNaN(value.getTime()) ? null : value;
+  return `${appointment.date}T${appointment.start_time}`;
 }
 
 function applicationDate(value: Date) {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: APPLICATION_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(value);
-  const values = Object.fromEntries(parts.map(({ type, value: part }) => [type, part]));
-  return `${values.year}-${values.month}-${values.day}`;
+  return clinicDateTime(value).date;
 }
 
-function formatDate(value: Date) {
-  return formatInstantDate(value, APPLICATION_TIME_ZONE);
-}
-
-function formatTime(value: Date) {
-  return new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: APPLICATION_TIME_ZONE }).format(value);
-}
+function formatTime(value: string) { return formatClinicWallTime(value); }
 
 function appointmentLabel(appointment: PatientAppointment) {
-  const instant = appointmentStart(appointment);
   const mode = appointment.mode === "wave" ? `Wave · ${Math.round((new Date(`1970-01-01T${appointment.end_time}Z`).getTime() - new Date(`1970-01-01T${appointment.start_time}Z`).getTime()) / 60_000)} min` : appointment.mode === "stream" ? "Stream · continuous window" : "";
-  return `${instant ? `${formatDate(instant)} · ${formatTime(instant)} IST` : "Time unavailable"}${mode ? ` · ${mode}` : ""}`;
+  return `${formatDateOnly(appointment.date)} · ${formatTime(appointment.start_time)} Riyadh time${mode ? ` · ${mode}` : ""}`;
 }
 
 function appointmentStatusClass(status: PatientAppointment["status"]) {
@@ -166,14 +154,13 @@ export function DoctorDashboardPage() {
   }, []);
 
   const now = currentTime ?? 0;
-  const currentDateLabel = currentTime === null ? "Today" : `${formatDate(new Date(currentTime))}`;
+  const currentDateLabel = currentTime === null ? "Today" : formatInstantDate(new Date(currentTime));
   const upcoming = useMemo(() => appointments.filter((appointment) => {
-    const instant = appointmentStart(appointment);
-    return appointment.status === "confirmed" && instant !== null && instant.getTime() > now;
-  }).sort((first, second) => (appointmentStart(first)?.getTime() ?? 0) - (appointmentStart(second)?.getTime() ?? 0)), [appointments, now]);
+    return appointment.status === "confirmed" && isClinicWallTimeAfter(appointment.date, appointment.start_time, now);
+  }).sort((first, second) => appointmentStart(first).localeCompare(appointmentStart(second))), [appointments, now]);
   const todaysAppointments = useMemo(() => appointments
     .filter((appointment) => appointment.date === today && appointment.status !== "cancelled")
-    .sort((first, second) => (appointmentStart(first)?.getTime() ?? 0) - (appointmentStart(second)?.getTime() ?? 0)), [appointments, today]);
+    .sort((first, second) => appointmentStart(first).localeCompare(appointmentStart(second))), [appointments, today]);
   const nextAppointment = upcoming[0] ?? null;
 
   function retry() {
@@ -205,9 +192,9 @@ export function DoctorDashboardPage() {
         {queueError ? <p className="mt-4 text-sm text-destructive" role="alert">{queueError}</p> : null}
         {!queue && !queueError ? <p className="mt-4 text-sm text-muted-foreground" role="status">Loading the queue…</p> : null}
         {queue ? <>
-          <div className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-4"><p className="text-xs font-semibold uppercase tracking-wide text-primary">Currently in consultation</p>{queue.current ? <div className="mt-2 flex flex-wrap items-center justify-between gap-3"><div><p className="font-semibold text-card-foreground">Token {queue.current.token_number} · {queue.current.patient_first_name} {queue.current.patient_last_name}</p><p className="mt-1 text-sm text-muted-foreground">{formatTime(new Date(`${queue.current.date}T${queue.current.start_time}+05:30`))} IST</p><QueueStatusBadge className="mt-2" status={queue.current.status} /></div><button type="button" disabled={queueAction} onClick={() => void runQueueAction((token) => completeQueueConsultation(token, queue.current!.appointment_id))} className="min-h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">Complete Consultation</button></div> : <p className="mt-2 text-sm text-muted-foreground">No patient is being seen right now.</p>}</div>
+          <div className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-4"><p className="text-xs font-semibold uppercase tracking-wide text-primary">Currently in consultation</p>{queue.current ? <div className="mt-2 flex flex-wrap items-center justify-between gap-3"><div><p className="font-semibold text-card-foreground">Token {queue.current.token_number} · {queue.current.patient_first_name} {queue.current.patient_last_name}</p><p className="mt-1 text-sm text-muted-foreground">{formatClinicWallTime(queue.current.start_time)} Riyadh time</p><QueueStatusBadge className="mt-2" status={queue.current.status} /></div><button type="button" disabled={queueAction} onClick={() => void runQueueAction((token) => completeQueueConsultation(token, queue.current!.appointment_id))} className="min-h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">Complete Consultation</button></div> : <p className="mt-2 text-sm text-muted-foreground">No patient is being seen right now.</p>}</div>
           <div className="mt-4 flex items-center justify-between gap-3"><h3 className="font-semibold text-card-foreground">Waiting patients</h3><button type="button" disabled={queueAction || Boolean(queue.current) || !queue.waiting.length} onClick={() => void runQueueAction((token) => callNextQueuePatient(token, queue.date))} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"><PhoneCall aria-hidden="true" className="size-4" />Call Next</button></div>
-          {queue.waiting.length ? <ol className="mt-2 divide-y divide-border">{queue.waiting.map((entry) => <li key={entry.appointment_id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-semibold text-card-foreground">{entry.patient_first_name} {entry.patient_last_name} <span className="ml-1 rounded-full bg-secondary px-2 py-1 text-xs font-semibold text-secondary-foreground">Token {entry.token_number}</span></p><p className="mt-1 text-sm text-muted-foreground">Appointment {formatTime(new Date(`${entry.date}T${entry.start_time}+05:30`))} IST</p><p className="mt-1 text-sm text-muted-foreground">Checked in {entry.checked_in_at ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: APPLICATION_TIME_ZONE }).format(new Date(entry.checked_in_at)) + " IST" : "time unavailable"}</p></div><QueueStatusBadge status={entry.status} /></li>)}</ol> : <p className="mt-2 text-sm text-muted-foreground">No patients are waiting.</p>}
+          {queue.waiting.length ? <ol className="mt-2 divide-y divide-border">{queue.waiting.map((entry) => <li key={entry.appointment_id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-semibold text-card-foreground">{entry.patient_first_name} {entry.patient_last_name} <span className="ml-1 rounded-full bg-secondary px-2 py-1 text-xs font-semibold text-secondary-foreground">Token {entry.token_number}</span></p><p className="mt-1 text-sm text-muted-foreground">Appointment {formatClinicWallTime(entry.start_time)} Riyadh time</p><p className="mt-1 text-sm text-muted-foreground">Checked in {entry.checked_in_at ? `${formatInstantDateTime(new Date(entry.checked_in_at))} Riyadh time` : "time unavailable"}</p></div><QueueStatusBadge status={entry.status} /></li>)}</ol> : <p className="mt-2 text-sm text-muted-foreground">No patients are waiting.</p>}
         </> : null}
       </section>
 
@@ -223,8 +210,8 @@ export function DoctorDashboardPage() {
               <p className="text-2xl font-semibold tracking-tight text-foreground">{nextAppointment.patient_first_name} {nextAppointment.patient_last_name}</p>
               <p className="mt-1 text-sm font-medium text-primary">{nextAppointment.specialty}</p>
               <div className="mt-4 flex flex-wrap gap-x-6 gap-y-3 text-sm text-muted-foreground">
-                <span className="inline-flex items-center gap-2"><CalendarDays aria-hidden="true" className="size-4 text-primary" />{appointmentStart(nextAppointment) ? formatDate(appointmentStart(nextAppointment)!) : "Date unavailable"}</span>
-                <span className="inline-flex items-center gap-2"><Clock3 aria-hidden="true" className="size-4 text-primary" />{appointmentStart(nextAppointment) ? formatTime(appointmentStart(nextAppointment)!) : "Time unavailable"} IST</span>
+                <span className="inline-flex items-center gap-2"><CalendarDays aria-hidden="true" className="size-4 text-primary" />{formatDateOnly(nextAppointment.date)}</span>
+                <span className="inline-flex items-center gap-2"><Clock3 aria-hidden="true" className="size-4 text-primary" />{formatClinicWallTime(nextAppointment.start_time)} Riyadh time</span>
               </div>
               {nextAppointment.reason ? <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground"><span className="font-medium text-foreground">Reason for visit:</span> {nextAppointment.reason}</p> : null}
               <span className={`mt-4 inline-flex rounded-full px-3 py-1 text-xs font-semibold ${appointmentStatusClass(nextAppointment.status)}`}>Confirmed</span>

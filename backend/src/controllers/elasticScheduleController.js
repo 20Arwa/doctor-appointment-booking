@@ -1,4 +1,5 @@
 const { localDateTime } = require("../utils/schedulingTime");
+const env = require("../config/env");
 const { eachDateInclusive } = require("../utils/dateOnly");
 const { findSchedulePeriodOverlaps } = require("../services/schedulePeriodConflictService");
 const { failForProtectedAppointments, findProtectedAppointmentsByIds } = require("../services/scheduleProtectionService");
@@ -342,8 +343,9 @@ async function loadInputs(response, doctorId, scheduleId, input) {
   const doctor = doctorResult.rows[0];
   const exceptions = await readExceptions(response.locals.database, scheduleId, input.starts_on, input.ends_on);
   if (hasAdditionalExceptionOverlap(input, exceptions)) return { error: "SCHEDULE_EXCEPTION_CONFLICT" };
-  const desired = desiredWindows(schedule, input, doctor, exceptions, response.locals.applicationTimezone || "Asia/Kolkata");
-  const today = localDateTime(response.locals.applicationTimezone || "Asia/Kolkata").date;
+  const timeZone = response.locals.applicationTimezone || env.APPLICATION_TIMEZONE;
+  const desired = desiredWindows(schedule, input, doctor, exceptions, timeZone);
+  const today = localDateTime(timeZone).date;
   const diff = await inspectDiff(response.locals.database, schedule, desired, today);
   const savedScheduleConflicts = await findSavedSchedulePeriodConflicts(response.locals.database, doctorId, scheduleId, input);
   let candidates = diff.add;
@@ -515,7 +517,7 @@ async function updateSchedule(_request, response, next) {
       await client.query("ROLLBACK");
       return fail(response, 409, "SCHEDULE_PREVIEW_STALE", "The saved schedule changed after preview. Refresh and preview again.");
     }
-    const now = localDateTime(response.locals.applicationTimezone || "Asia/Kolkata");
+    const now = localDateTime(response.locals.applicationTimezone || env.APPLICATION_TIMEZONE);
     await client.query(
       `SELECT av.id FROM availability av
        WHERE av.schedule_id = $1 AND av.deleted_at IS NULL AND av.date >= $2::date
@@ -533,7 +535,7 @@ async function updateSchedule(_request, response, next) {
     const protectedAppointments = await findProtectedAppointmentsByIds(
       client,
       loaded.affectedAppointments.map((appointment) => appointment.id),
-      response.locals.applicationTimezone || "Asia/Kolkata",
+      response.locals.applicationTimezone || env.APPLICATION_TIMEZONE,
     );
     if (failForProtectedAppointments(response, protectedAppointments)) {
       await client.query("ROLLBACK");
@@ -612,7 +614,7 @@ async function updateSchedule(_request, response, next) {
     const assistedRequests = await createRequestsForAffectedAppointments(client, {
       batchId,
       affectedAppointments: loaded.affectedAppointments,
-      timeZone: response.locals.applicationTimezone || "Asia/Kolkata",
+      timeZone: response.locals.applicationTimezone || env.APPLICATION_TIMEZONE,
     });
     const result = {
       schedule_id: scheduleId,

@@ -1,5 +1,6 @@
 const dotenv = require("dotenv");
 const { z } = require("zod");
+const { DEFAULT_APPLICATION_TIME_ZONE } = require("../utils/schedulingTime");
 
 dotenv.config();
 
@@ -35,7 +36,7 @@ const envSchema = z.object({
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   APPLICATION_TIMEZONE: z.preprocess(
     (value) => value === "" ? undefined : value,
-    z.string().min(1).refine(isValidTimeZone, "APPLICATION_TIMEZONE must be a valid IANA timezone").optional(),
+    z.string().min(1).refine(isValidTimeZone, "APPLICATION_TIMEZONE must be a valid IANA timezone").default(DEFAULT_APPLICATION_TIME_ZONE),
   ),
   DATABASE_URL: z.string().url().refine((value) => value.startsWith("postgres://") || value.startsWith("postgresql://"), {
     message: "DATABASE_URL must use PostgreSQL",

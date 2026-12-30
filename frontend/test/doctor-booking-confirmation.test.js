@@ -50,7 +50,7 @@ describe("doctor booking confirmation dialog", () => {
 
   it("shows the selected doctor, time, INR consultation fee, and online payment status", () => {
     assert.match(page, /Dr\. \{doctor\.first_name\} \{doctor\.last_name\}/);
-    assert.match(page, /formatSlotDate\(selectedSlot\.date\)\} at \{formatSlotTime\(selectedSlot\.start_time\)\} IST/);
+    assert.match(page, /formatSlotDate\(selectedSlot\.date\)\} · \{formatSlotTime\(selectedSlot\.start_time\)\}–\{formatSlotTime\(selectedSlot\.end_time\)\} Riyadh time/);
     assert.match(page, /inrFormatter\.format\(doctor\.consultation_fee\)/);
     assert.match(page, /Pay in Stripe Test Mode/);
     assert.match(page, /held for up to 40 minutes/);

@@ -9,7 +9,7 @@ const otherUserId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const patientId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const appointmentId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const appointment = { date: "2099-04-10", start_time: "10:00:00" };
-const appointmentInstant = Date.parse("2099-04-10T10:00:00+05:30");
+const appointmentInstant = Date.parse("2099-04-10T10:00:00+03:00");
 
 function createFixture({ now = appointmentInstant - 24 * 3600000, appointmentStatus = "confirmed", paymentStatus = "captured", amount = "100.00", processed = "0.00", pending = "0.00", owned = true } = {}) {
   const queries = [];

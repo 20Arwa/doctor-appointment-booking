@@ -25,6 +25,7 @@ const { createInAppNotificationService } = require("./services/inAppNotification
 const { createAssistedRescheduleNotificationService } = require("./services/assistedRescheduleNotificationService");
 const { createAppointmentNotificationOutboxService } = require("./services/appointmentNotificationOutboxService");
 const { createAssistantActionService } = require("./services/assistantActionService");
+const { DEFAULT_APPLICATION_TIME_ZONE } = require("./utils/schedulingTime");
 
 function createApp({ database, frontendOrigin, applicationTimezone, emailNotificationService = createEmailNotificationService({ config: env }), smsNotificationService = createSmsNotificationService({ config: env }), notificationDeliveryService, inAppNotificationService, reminderService, reminderSecret = env.REMINDER_CRON_SECRET, notificationRecoverySecret = env.NOTIFICATION_RECOVERY_CRON_SECRET, stripeService, paymentService, assistantEngine, paymentConfig = env, clerkAuthMiddleware = clerkMiddleware(), clerkProfileResolver = getClerkProfile }) {
   if (!database || typeof database.query !== "function") {
@@ -32,8 +33,9 @@ function createApp({ database, frontendOrigin, applicationTimezone, emailNotific
   }
 
   const app = express();
+  const timeZone = applicationTimezone || env.APPLICATION_TIMEZONE || DEFAULT_APPLICATION_TIME_ZONE;
   const stripe = stripeService || createStripeService({ config: paymentConfig });
-  const notificationDeliveries = notificationDeliveryService || createNotificationDeliveryService({ database, emailNotificationService, smsNotificationService, timeZone: applicationTimezone || env.APPLICATION_TIMEZONE || "Asia/Kolkata" });
+  const notificationDeliveries = notificationDeliveryService || createNotificationDeliveryService({ database, emailNotificationService, smsNotificationService, timeZone });
   const inAppNotifications = inAppNotificationService || createInAppNotificationService({ database });
   const appointmentNotificationOutbox = createAppointmentNotificationOutboxService({
     database,
@@ -60,13 +62,13 @@ function createApp({ database, frontendOrigin, applicationTimezone, emailNotific
     notificationDeliveryService: notificationDeliveries,
     inAppNotificationService: inAppNotifications,
     frontendOrigin: frontendOrigin || env.FRONTEND_ORIGIN,
-    timeZone: applicationTimezone || env.APPLICATION_TIMEZONE || "Asia/Kolkata",
+    timeZone,
     onPaidBookingCommitted: triggerAppointmentOutbox,
     reconcileAssistantAction: (id, outcome) => outcome.startsWith("refund:")
       ? assistantActions?.reconcileRefund(id, outcome.slice(7))
       : assistantActions?.reconcileCheckout(id, outcome),
   });
-  assistantActions = createAssistantActionService({ database, paymentService: payments, timeZone: applicationTimezone || env.APPLICATION_TIMEZONE || "Asia/Kolkata" });
+  assistantActions = createAssistantActionService({ database, paymentService: payments, timeZone: applicationTimezone || process.env.APPLICATION_TIMEZONE || "Asia/Kolkata" });
 
   app.use(cors({ origin: frontendOrigin, credentials: true }));
   app.use("/api/v1/payments/webhook", paymentRoutes({ service: payments, webhook: true, onWebhookCommitted: triggerAppointmentOutbox }));
@@ -76,7 +78,7 @@ function createApp({ database, frontendOrigin, applicationTimezone, emailNotific
     response.locals.database = database;
     response.locals.paymentService = payments;
     response.locals.clerkProfileResolver = clerkProfileResolver;
-    response.locals.applicationTimezone = applicationTimezone;
+    response.locals.applicationTimezone = timeZone;
     response.locals.assistantEngine = assistantEngine;
     response.locals.assistantActionService = assistantActions;
     response.locals.emailNotificationService = emailNotificationService;
@@ -88,7 +90,7 @@ function createApp({ database, frontendOrigin, applicationTimezone, emailNotific
   });
   app.use("/api/v1", healthRoutes);
   app.use("/api/v1/internal/reminders", reminderRoutes({
-    service: reminderService || createAppointmentReminderService({ database, emailNotificationService, inAppNotificationService: inAppNotifications, notificationDeliveryService: notificationDeliveries, timeZone: applicationTimezone || env.APPLICATION_TIMEZONE || "Asia/Kolkata" }),
+    service: reminderService || createAppointmentReminderService({ database, emailNotificationService, inAppNotificationService: inAppNotifications, notificationDeliveryService: notificationDeliveries, timeZone }),
     secret: reminderSecret,
   }));
   app.use("/api/v1/internal/notification-deliveries", notificationRecoveryRoutes({
@@ -105,7 +107,10 @@ function createApp({ database, frontendOrigin, applicationTimezone, emailNotific
   app.use("/api/v1/appointments", appointmentRoutes);
   app.use("/api/v1/queue", appointmentQueueRoutes);
   app.use("/api/v1/notifications", inAppNotificationRoutes);
-  app.use("/api/v1/assistant", assistantRoutes);
+  app.use("/api/v1/assistant", (_request, response, next) => {
+    response.locals.applicationTimezone = applicationTimezone;
+    next();
+  }, assistantRoutes);
   app.use(notFoundHandler);
   app.use(errorHandler);
 

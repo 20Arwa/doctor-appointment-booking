@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 const configPath = require.resolve("../src/config/env");
-const controlledKeys = ["NODE_ENV", "CLERK_SECRET_KEY", "DATABASE_URL", "FRONTEND_ORIGIN", "STRIPE_SECRET_KEY", "GEMINI_MODEL"];
+const controlledKeys = ["NODE_ENV", "CLERK_SECRET_KEY", "DATABASE_URL", "FRONTEND_ORIGIN", "STRIPE_SECRET_KEY", "GEMINI_MODEL", "APPLICATION_TIMEZONE"];
 
 function loadConfig(overrides) {
   const original = Object.fromEntries(controlledKeys.map((key) => [key, process.env[key]]));
@@ -39,6 +39,14 @@ test("defaults to the approved Gemini chat model", () => {
   const { config, error } = loadConfig({ NODE_ENV: "development" });
   assert.equal(error, undefined);
   assert.equal(config.GEMINI_MODEL, "gemini-3.5-flash-lite");
+});
+
+test("defaults the application timezone to Riyadh while preserving a valid override", () => {
+  const defaultConfig = loadConfig({ NODE_ENV: "development", APPLICATION_TIMEZONE: "" });
+  assert.equal(defaultConfig.config?.APPLICATION_TIMEZONE, "Asia/Riyadh");
+
+  const overriddenConfig = loadConfig({ NODE_ENV: "development", APPLICATION_TIMEZONE: "Asia/Tokyo" });
+  assert.equal(overriddenConfig.config?.APPLICATION_TIMEZONE, "Asia/Tokyo");
 });
 
 test("requires an explicit HTTPS frontend origin in production", () => {

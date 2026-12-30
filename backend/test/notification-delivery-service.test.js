@@ -22,13 +22,19 @@ function recordKey(eventKey, channel) { return channel === "email" ? eventKey : 
 
 function createDatabase({ failInsert = false, preferences = [], currentAppointment = {}, failPreferenceLookups = 0, failCurrentAppointmentLookups = 0 } = {}) {
   const records = new Map();
+  const reminderTimeZones = [];
   let nextId = 1;
   let insertSql;
   let preferenceLookups = 0;
   let appointmentLookups = 0;
   return {
     records,
+    reminderTimeZones,
     async query(sql, values = []) {
+      if (sql.includes("AT TIME ZONE $5")) {
+        reminderTimeZones.push(values[4]);
+        return { rows: [{ "?column?": 1 }] };
+      }
       if (sql.includes("SELECT a.status, a.scheduled_date::text AS date")) {
         appointmentLookups += 1;
         if (appointmentLookups <= failCurrentAppointmentLookups) throw new Error("temporary appointment eligibility lookup failure");
@@ -100,6 +106,16 @@ function createHarness({ outcome = { sent: true, attempts: 1, providerMessageId:
 }
 
 describe("notification delivery persistence", () => {
+  it("uses Asia/Riyadh by default when checking reminder delivery eligibility", async () => {
+    const harness = createHarness();
+    await harness.service.sendReminderEmail({
+      eventKey: "riyadh-default-reminder",
+      eventType: "appointment.reminder_24h",
+      appointment,
+    });
+    assert.deepEqual(harness.database.reminderTimeZones, ["Asia/Riyadh"]);
+  });
+
   it("tracks each queue email once under a stable event key", async () => {
     const harness = createHarness();
     const input = {

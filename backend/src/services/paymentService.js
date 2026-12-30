@@ -1,6 +1,7 @@
 const appointmentService = require("./appointmentService");
 const { StripePaymentError } = require("./stripeService");
 const { createRefundService } = require("./refundService");
+const { DEFAULT_APPLICATION_TIME_ZONE, wallTimeToInstant } = require("../utils/schedulingTime");
 
 const STRIPE_MIN_CHECKOUT_TTL_SECONDS = 30 * 60;
 const CHECKOUT_CREATION_SAFETY_SECONDS = 60;
@@ -139,8 +140,8 @@ function stripeReceiptUrl(value) {
   }
 }
 
-function createPaymentService({ database, stripe, frontendOrigin, timeZone = "Asia/Kolkata", logger = console, now = Date.now, reconcileAssistantAction = async () => {}, onPaidBookingCommitted = () => {} }) {
-  const refundService = createRefundService({ database, stripe, logger, now, reconcileAssistantAction: (...args) => reconcileAssistantRefund(...args) });
+function createPaymentService({ database, stripe, frontendOrigin, timeZone = DEFAULT_APPLICATION_TIME_ZONE, logger = console, now = Date.now, reconcileAssistantAction = async () => {}, onPaidBookingCommitted = () => {} }) {
+  const refundService = createRefundService({ database, stripe, logger, now, timeZone, reconcileAssistantAction: (...args) => reconcileAssistantRefund(...args) });
 
   async function reconcileAssistantRefund(refundId, refundStatus) {
     if (!reconcileAssistantAction) return;
@@ -237,8 +238,8 @@ function createPaymentService({ database, stripe, frontendOrigin, timeZone = "As
       );
       if (existing.rows[0]) fail(409, "DUPLICATE_BOOKING", "You already have an active booking or pending checkout for this time slot.");
 
-      const slotDateTime = new Date(`${slot.date}T${String(slot.start_time).slice(0, 8)}+05:30`);
-      if (Number.isNaN(slotDateTime.getTime()) || slotDateTime <= new Date()) fail(409, "SLOT_UNAVAILABLE", "Availability slot is no longer bookable");
+      const slotDateTime = wallTimeToInstant(slot.date, String(slot.start_time).slice(0, 8), timeZone);
+      if (!slotDateTime || slotDateTime.getTime() <= now()) fail(409, "SLOT_UNAVAILABLE", "Availability slot is no longer bookable");
       const occupied = await appointmentService.countOccupiedPlaces(client, input.availability_id);
       if (occupied >= Number(slot.capacity || 1)) fail(409, "SLOT_CAPACITY_REACHED", "The selected availability option has reached its booking capacity");
       if (!slot.mode && await scheduleConflict(client, slot.doctor_id, slot.date, slot.start_time, slot.end_time, "00000000-0000-0000-0000-000000000000")) {

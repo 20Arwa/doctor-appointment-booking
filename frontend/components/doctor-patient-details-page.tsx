@@ -5,9 +5,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, CalendarCheck2, CalendarClock, CalendarDays, Clock3, Mail, Phone, RefreshCw, Stethoscope, UserRound, UsersRound } from "lucide-react";
 import { getDoctorPatient, getDoctorPatientAppointmentsPage, type DoctorPatient, type PatientAppointment } from "@/lib/profile-api";
-import { formatDateOnly as formatDateOnlyShared, formatInstantDate } from "@/lib/date-format";
+import { clinicDateTime, compareClinicWallTime, formatClinicWallTime, formatDateOnly as formatDateOnlyShared } from "@/lib/date-format";
 
-const APPLICATION_TIME_ZONE = "Asia/Kolkata";
 const views = ["scheduled", "past", "cancelled"] as const;
 type PatientHistoryView = (typeof views)[number];
 type HistorySectionState = {
@@ -27,32 +26,14 @@ function emptyHistory(loading: boolean): HistoryState {
   };
 }
 
-function appointmentInstant(appointment: Pick<PatientAppointment, "date" | "start_time" | "end_time">, part: "start_time" | "end_time" = "start_time") {
-  const instant = new Date(`${appointment.date}T${appointment[part]}+05:30`);
-  return Number.isNaN(instant.getTime()) ? null : instant;
-}
-
 function patientAge(dateOfBirth: string, now: number) {
   const [birthYear, birthMonth, birthDay] = dateOfBirth.split("-").map(Number);
-  const today = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
-    timeZone: APPLICATION_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(now)).map(({ type, value }) => [type, Number(value)]));
-  return today.year - birthYear - (today.month < birthMonth || today.month === birthMonth && today.day < birthDay ? 1 : 0);
+  const [todayYear, todayMonth, todayDay] = clinicDateTime(now).date.split("-").map(Number);
+  return todayYear - birthYear - (todayMonth < birthMonth || todayMonth === birthMonth && todayDay < birthDay ? 1 : 0);
 }
 
 function formatDateOnly(value: string) {
   return formatDateOnlyShared(value);
-}
-
-function formatAppointmentDate(instant: Date) {
-  return formatInstantDate(instant, APPLICATION_TIME_ZONE);
-}
-
-function formatAppointmentTime(instant: Date) {
-  return new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: APPLICATION_TIME_ZONE }).format(instant);
 }
 
 function statusClass(status: PatientAppointment["status"]) {
@@ -225,12 +206,11 @@ function AppointmentHistorySection({ view, state, now, onShowMore }: { view: Pat
       {state.error && state.appointments.length === 0 ? <div className="mt-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4" role="alert"><p className="text-sm text-foreground">{state.error}</p><button type="button" onClick={onShowMore} className="mt-3 inline-flex min-h-9 items-center gap-2 text-sm font-semibold text-primary hover:underline"><RefreshCw aria-hidden="true" className="size-4" />Try again</button></div> : null}
       {!state.loading && !state.error && state.appointments.length === 0 ? <p className="mt-4 rounded-xl bg-muted/70 p-4 text-sm text-muted-foreground">{emptyMessages[view]}</p> : null}
       {state.appointments.length > 0 ? <ul className="mt-4 divide-y divide-border">{state.appointments.map((appointment) => {
-        const instant = appointmentInstant(appointment);
-        const endInstant = appointmentInstant(appointment, "end_time");
-        const hasEnded = (appointmentInstant(appointment, "end_time")?.getTime() ?? Infinity) <= now;
+        const hasEnded = compareClinicWallTime(appointment.date, appointment.end_time, now) !== null
+          && compareClinicWallTime(appointment.date, appointment.end_time, now)! <= 0;
         const statusLabel = appointment.status === "confirmed" && view === "past" && hasEnded ? "Awaiting completion" : appointment.status;
         const fee = appointment.consultation_fee ? new Intl.NumberFormat("en-IN", { style: "currency", currency: appointment.consultation_currency ?? "INR", maximumFractionDigits: 0 }).format(Number(appointment.consultation_fee)) : null;
-        return <li key={appointment.id} className="flex flex-col gap-3 py-4 first:pt-1 last:pb-1 sm:flex-row sm:items-start sm:justify-between"><div><p className="font-semibold text-card-foreground">{instant ? formatAppointmentDate(instant) : appointment.date}</p><p className="mt-1 inline-flex items-center gap-2 text-sm text-muted-foreground"><Clock3 aria-hidden="true" className="size-4 text-primary" />{instant ? formatAppointmentTime(instant) : appointment.start_time.slice(0, 5)}–{endInstant ? formatAppointmentTime(endInstant) : appointment.end_time.slice(0, 5)} IST</p>{appointment.reason ? <p className="mt-2 text-sm leading-6 text-muted-foreground"><span className="font-medium text-foreground">Reason:</span> {appointment.reason}</p> : null}{fee ? <p className="mt-2 text-sm font-medium text-foreground">Consultation fee: {fee}</p> : null}</div><span className={`inline-flex w-fit rounded-full px-3 py-1 text-xs font-semibold capitalize ${statusClass(appointment.status)}`}>{statusLabel}</span></li>;
+        return <li key={appointment.id} className="flex flex-col gap-3 py-4 first:pt-1 last:pb-1 sm:flex-row sm:items-start sm:justify-between"><div><p className="font-semibold text-card-foreground">{formatDateOnly(appointment.date)}</p><p className="mt-1 inline-flex items-center gap-2 text-sm text-muted-foreground"><Clock3 aria-hidden="true" className="size-4 text-primary" />{formatClinicWallTime(appointment.start_time)}–{formatClinicWallTime(appointment.end_time)} Riyadh time</p>{appointment.reason ? <p className="mt-2 text-sm leading-6 text-muted-foreground"><span className="font-medium text-foreground">Reason:</span> {appointment.reason}</p> : null}{fee ? <p className="mt-2 text-sm font-medium text-foreground">Consultation fee: {fee}</p> : null}</div><span className={`inline-flex w-fit rounded-full px-3 py-1 text-xs font-semibold capitalize ${statusClass(appointment.status)}`}>{statusLabel}</span></li>;
       })}</ul> : null}
       {state.error && state.appointments.length > 0 ? <p className="mt-3 text-sm text-destructive" role="alert">{state.error}</p> : null}
       {state.hasMore || state.error && state.appointments.length > 0 ? <div className="mt-4 flex justify-center"><button type="button" onClick={onShowMore} disabled={state.loading} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-border bg-background px-4 text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-wait disabled:opacity-60">{state.loading ? <><RefreshCw aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />Loading…</> : state.error ? "Try again" : "Show More"}</button></div> : null}

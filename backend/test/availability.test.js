@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { describe, it } = require("node:test");
 const { createApp } = require("../src/app");
-const { localDateTime, slotStartsInFuture } = require("../src/utils/schedulingTime");
+const { localDateTime, slotStartsInFuture, wallTimeToInstant } = require("../src/utils/schedulingTime");
 const { slotsBodySchema, slotQuerySchema } = require("../src/validators/availabilitySchemas");
 const { getDoctorSlots } = require("../src/controllers/availabilityController");
 const { Client } = require("pg");
@@ -253,12 +253,18 @@ function slot(date, start_time = "10:00", end_time = "10:30") {
 }
 
 describe("availability validation", () => {
-  it("interprets dates and future slots in Asia/Kolkata independent of the host timezone", () => {
-    const indiaNow = localDateTime("Asia/Kolkata", new Date("2026-01-01T18:45:00.000Z"));
-    assert.deepEqual(indiaNow, { date: "2026-01-02", time: "00:15" });
-    assert.equal(slotStartsInFuture(slot("2026-01-02", "00:30", "01:00"), indiaNow), true);
-    assert.equal(slotStartsInFuture(slot("2026-01-02", "00:15", "00:45"), indiaNow), false);
-    assert.equal(slotStartsInFuture(slot("2026-01-01", "23:59", "23:59"), indiaNow), false);
+  it("interprets dates and future slots in Asia/Riyadh independent of the host timezone", () => {
+    const riyadhNow = localDateTime("Asia/Riyadh", new Date("2026-01-01T21:15:00.000Z"));
+    assert.deepEqual(riyadhNow, { date: "2026-01-02", time: "00:15" });
+    assert.equal(slotStartsInFuture(slot("2026-01-02", "00:30", "01:00"), riyadhNow), true);
+    assert.equal(slotStartsInFuture(slot("2026-01-02", "00:15", "00:45"), riyadhNow), false);
+    assert.equal(slotStartsInFuture(slot("2026-01-01", "23:59", "23:59"), riyadhNow), false);
+  });
+
+  it("converts Riyadh wall-clock appointments to UTC instants across midnight", () => {
+    assert.equal(wallTimeToInstant("2026-01-02", "00:15:00").toISOString(), "2026-01-01T21:15:00.000Z");
+    assert.equal(wallTimeToInstant("2026-01-02", "00:15:00", "Asia/Kolkata").toISOString(), "2026-01-01T18:45:00.000Z");
+    assert.equal(wallTimeToInstant("2026-02-30", "09:00:00"), null);
   });
 
   it("accepts a valid batch and rejects invalid dates, times, ordering, duplicates, and overlaps", () => {
@@ -464,7 +470,7 @@ describe("availability endpoints", () => {
     });
   });
 
-  it("rejects past slots, invalid IDs and query parameters, and missing timezone configuration", async () => {
+  it("rejects past slots, invalid IDs and query parameters", async () => {
     const { app } = createTestApp();
     await withServer(app, async (url) => {
       const past = await fetch(`${url}/api/v1/doctors/${doctorId}/slots`, {
@@ -474,12 +480,6 @@ describe("availability endpoints", () => {
       assert.equal(past.status, 400);
       assert.equal((await fetch(`${url}/api/v1/doctors/not-a-uuid/slots`)).status, 400);
       assert.equal((await fetch(`${url}/api/v1/doctors/${doctorId}/slots?from=nope`)).status, 400);
-    });
-    const unconfigured = createTestApp({ applicationTimezone: null });
-    await withServer(unconfigured.app, async (url) => {
-      const response = await fetch(`${url}/api/v1/doctors/${doctorId}/slots`);
-      assert.equal(response.status, 503);
-      assert.equal((await response.json()).error.code, "TIMEZONE_NOT_CONFIGURED");
     });
   });
 

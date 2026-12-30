@@ -1,4 +1,5 @@
 const { AppointmentError } = require("./appointmentService");
+const { DEFAULT_APPLICATION_TIME_ZONE } = require("../utils/schedulingTime");
 
 function fail(status, code, message) { throw new AppointmentError(status, code, message); }
 
@@ -54,7 +55,7 @@ async function doctorIdForUser(database, user) {
   return result.rows[0].id;
 }
 
-async function appointmentQueue(database, user, doctorId, date, timeZone = "Asia/Kolkata") {
+async function appointmentQueue(database, user, doctorId, date, timeZone = DEFAULT_APPLICATION_TIME_ZONE) {
   if (user.role === "doctor") {
     const ownDoctorId = await doctorIdForUser(database, user);
     if (doctorId && doctorId !== ownDoctorId) fail(403, "FORBIDDEN", "Doctors may access only their own queue");
@@ -112,7 +113,7 @@ async function patientAppointmentQueue(database, user, appointmentId) {
   return { token_number: own.token_number, position, people_ahead: waitingIndex >= 0 ? peopleAhead : null, current_token: current?.token_number ?? null, status: own.status, date: own.date };
 }
 
-async function checkIn(database, user, appointmentId, timeZone = "Asia/Kolkata") {
+async function checkIn(database, user, appointmentId, timeZone = DEFAULT_APPLICATION_TIME_ZONE) {
   if (user.role !== "receptionist") fail(403, "FORBIDDEN", "Only receptionists may check patients in");
   return withTransaction(database, async (client) => {
     const result = await client.query(
@@ -129,7 +130,7 @@ async function checkIn(database, user, appointmentId, timeZone = "Asia/Kolkata")
   });
 }
 
-async function markNoShow(database, user, appointmentId, timeZone = "Asia/Kolkata") {
+async function markNoShow(database, user, appointmentId, timeZone = DEFAULT_APPLICATION_TIME_ZONE) {
   if (user.role !== "receptionist") fail(403, "FORBIDDEN", "Only receptionists may mark no-shows");
   return withTransaction(database, async (client) => {
     const result = await client.query(
@@ -145,7 +146,7 @@ async function markNoShow(database, user, appointmentId, timeZone = "Asia/Kolkat
   });
 }
 
-async function callNext(database, user, requestedDate, timeZone = "Asia/Kolkata") {
+async function callNext(database, user, requestedDate, timeZone = DEFAULT_APPLICATION_TIME_ZONE) {
   const doctorId = await doctorIdForUser(database, user);
     const date = requestedDate || new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
   return withTransaction(database, async (client) => {

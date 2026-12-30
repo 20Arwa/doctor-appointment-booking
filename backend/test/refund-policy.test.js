@@ -4,7 +4,8 @@ const { refundPolicyAmount } = require("../src/services/refundService");
 
 describe("patient cancellation refund policy", () => {
   const appointment = { date: "2026-11-01", start_time: "10:00:00" };
-  const instant = (hoursBefore) => Date.parse("2026-11-01T10:00:00+05:30") - hoursBefore * 3600000;
+  const scheduled = Date.parse("2026-11-01T07:00:00Z");
+  const instant = (hoursBefore) => scheduled - hoursBefore * 3600000;
 
   it("refunds the full captured amount at exactly 24 hours and earlier", () => {
     assert.equal(refundPolicyAmount("501.37", appointment, instant(24)), 50137);
@@ -22,9 +23,9 @@ describe("patient cancellation refund policy", () => {
     assert.equal(refundPolicyAmount("500.00", appointment, instant(-1)), 0);
   });
 
-  it("interprets the scheduled wall time in Asia/Kolkata", () => {
-    const scheduled = Date.parse("2026-11-01T10:00:00+05:30");
+  it("interprets the scheduled wall time in Asia/Riyadh at refund boundaries", () => {
     assert.equal(refundPolicyAmount("100.00", appointment, scheduled - 24 * 3600000), 10000);
     assert.equal(refundPolicyAmount("100.00", appointment, scheduled - 6 * 3600000), 5000);
+    assert.equal(refundPolicyAmount("100.00", appointment, scheduled - 6 * 3600000 + 1), 0);
   });
 });
