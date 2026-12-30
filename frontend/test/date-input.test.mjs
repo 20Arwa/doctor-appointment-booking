@@ -12,6 +12,8 @@ describe("shared date input", () => {
     assert.match(source, /new Intl\.DateTimeFormat\("en-GB", \{ day: "numeric", month: "short", year: "numeric", timeZone: "UTC" \}\)/);
     assert.match(source, /function parseDate\(value: string\)/);
     assert.match(source, /Date\.UTC\(Number\(year\), Number\(month\) - 1, Number\(day\)\)/);
+    assert.match(source, /return clinicDateTime\(\)\.date/);
+    assert.doesNotMatch(source, /Asia\/Kolkata/);
   });
 
   it("keeps ISO values in form submissions and applies min/max to selectable dates", () => {

@@ -75,7 +75,7 @@ function createIdempotentStripeClient({ loseFirstResponse = false } = {}) {
   return { providerSessions, stripeClient, stripe: createStripeService({ config, stripeClient }) };
 }
 
-function createReservationDatabase({ holdExpiresAt = new Date(Date.now() + 40 * 60 * 1000).toISOString(), failPersistOrder = false, slotDeleted = false, competingHold = false, currentFee = "500.00" } = {}) {
+function createReservationDatabase({ holdExpiresAt = new Date(Date.now() + 40 * 60 * 1000).toISOString(), failPersistOrder = false, slotDeleted = false, competingHold = false, currentFee = "500.00", appointmentDate = slot.date } = {}) {
   const state = { payment: null, hold: null, appointments: [], allocations: [], calls: [], holdCount: 0, paymentCount: 0, appointmentCount: 0, competingHold };
   let shouldFailPersistOrder = failPersistOrder;
   const reservationRow = () => state.payment && state.hold ? [{
@@ -109,7 +109,7 @@ function createReservationDatabase({ holdExpiresAt = new Date(Date.now() + 40 * 
           state.calls.push(sql);
           if (["BEGIN", "COMMIT", "ROLLBACK"].includes(sql)) return { rows: [] };
           if (sql === "SELECT id FROM patients WHERE user_id = $1") return { rows: [{ id: patientId }] };
-          if (sql.includes("FOR UPDATE OF av, d")) return { rows: [{ ...slot, fee: currentFee, deleted_at: slotDeleted ? "2026-10-30T00:00:00.000Z" : null }] };
+          if (sql.includes("FOR UPDATE OF av, d")) return { rows: [{ ...slot, date: appointmentDate, fee: currentFee, deleted_at: slotDeleted ? "2026-10-30T00:00:00.000Z" : null }] };
           if (sql.includes("pg_advisory_xact_lock")) {
             if (heldLocks.length) return { rows: [] };
             const previous = advisoryLockTail;
@@ -469,6 +469,26 @@ describe("Stripe Test Mode adapter", () => {
 });
 
 describe("Stripe appointment Checkout", () => {
+  it("accepts a Riyadh wall-clock slot before its UTC instant and rejects it at the exact start", async () => {
+    const stripe = createStripeService({ config, stripeClient: createStripeClient() });
+    const beforeStart = createReservationDatabase({ appointmentDate: "2026-11-01" });
+    const beforeStartService = createPaymentService({
+      database: beforeStart, stripe, frontendOrigin: "https://medrella.example", now: () => Date.parse("2026-11-01T06:59:59.999Z"),
+    });
+    await beforeStartService.createCheckoutSession(patient, { availability_id: availabilityId, idempotency_key: paymentId });
+    assert.equal(beforeStart.state.holdCount, 1);
+
+    const atStart = createReservationDatabase({ appointmentDate: "2026-11-01" });
+    const atStartService = createPaymentService({
+      database: atStart, stripe, frontendOrigin: "https://medrella.example", now: () => Date.parse("2026-11-01T07:00:00.000Z"),
+    });
+    await assert.rejects(
+      atStartService.createCheckoutSession(patient, { availability_id: availabilityId, idempotency_key: paymentId }),
+      { code: "SLOT_UNAVAILABLE" },
+    );
+    assert.equal(atStart.state.holdCount, 0);
+  });
+
   it("rejects a new payment hold while another active unexpired Checkout hold exists", async () => {
     const database = createReservationDatabase({ competingHold: true });
     const service = createPaymentService({ database, stripe: {}, frontendOrigin: "https://medrella.example" });

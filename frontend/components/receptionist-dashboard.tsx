@@ -11,24 +11,19 @@ import {
   checkInReceptionAppointment, getDoctors, getDoctorSlots, getReceptionQueue, markReceptionNoShow,
   rescheduleReceptionAppointment, type AvailabilitySlot, type DirectoryDoctor, type ReceptionQueueEntry,
 } from "@/lib/profile-api";
-import { formatDateOnly } from "@/lib/date-format";
+import { clinicDateTime, formatClinicWallTime, formatDateOnly, formatInstantDateTime } from "@/lib/date-format";
 
-function todayInIndia() {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map(({ type, value }) => [type, value]));
-  return `${parts.year}-${parts.month}-${parts.day}`;
+function todayInClinic() {
+  return clinicDateTime().date;
 }
 
-function formatTime(value: string) {
-  const [hourText, minute] = value.split(":");
-  const hour = Number(hourText);
-  return `${hour % 12 || 12}:${minute} ${hour >= 12 ? "PM" : "AM"}`;
-}
+function formatTime(value: string) { return formatClinicWallTime(value); }
 
 export function ReceptionistDashboard() {
   const { getToken } = useAuth();
   const [doctors, setDoctors] = useState<DirectoryDoctor[]>([]);
   const [entries, setEntries] = useState<ReceptionQueueEntry[]>([]);
-  const [date, setDate] = useState(todayInIndia);
+  const [date, setDate] = useState(todayInClinic);
   const [doctorId, setDoctorId] = useState("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -92,7 +87,7 @@ export function ReceptionistDashboard() {
     finally { actionInFlight.current = false; setActionId(null); }
   }
 
-  async function loadSlots(entry: ReceptionQueueEntry, month = rescheduleMonth || todayInIndia().slice(0, 7)) {
+  async function loadSlots(entry: ReceptionQueueEntry, month = rescheduleMonth || todayInClinic().slice(0, 7)) {
     setActionId(entry.appointment_id); setError(null); setSlots([]); setSelectedSlot("");
     try {
       const token = await getToken();
@@ -107,8 +102,8 @@ export function ReceptionistDashboard() {
   }
 
   function beginReschedule(entry: ReceptionQueueEntry) {
-    const month = todayInIndia().slice(0, 7);
-    setReschedulingId(entry.appointment_id); setRescheduleDate(todayInIndia()); setRescheduleMonth(month); setSlots([]); setSelectedSlot("");
+    const month = todayInClinic().slice(0, 7);
+    setReschedulingId(entry.appointment_id); setRescheduleDate(todayInClinic()); setRescheduleMonth(month); setSlots([]); setSelectedSlot("");
     void loadSlots(entry, month);
   }
 
@@ -135,7 +130,7 @@ export function ReceptionistDashboard() {
     const doctor = doctors.find((item) => item.id === entry.doctor_id);
     const pending = actionId === entry.appointment_id;
     const canReschedule = entry.status === "not_checked_in";
-    const canCheckInToday = date === todayInIndia() && entry.status === "not_checked_in";
+    const canCheckInToday = date === todayInClinic() && entry.status === "not_checked_in";
     return (
       <article key={entry.appointment_id} className="rounded-2xl border border-border bg-card p-5 shadow-sm">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -147,7 +142,7 @@ export function ReceptionistDashboard() {
             </div>
             <p className="mt-2 text-sm text-muted-foreground"><UserRound aria-hidden="true" className="mr-1 inline size-4" /> Dr. {doctor?.first_name ?? entry.doctor_first_name} {doctor?.last_name ?? entry.doctor_last_name}{doctor ? ` · ${doctor.specialty}` : ""}</p>
             <p className="mt-1 text-sm text-muted-foreground">{formatTime(entry.start_time)}–{formatTime(entry.end_time)}</p>
-            {entry.checked_in_at ? <p className="mt-1 text-sm text-muted-foreground">Checked in {new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(entry.checked_in_at))} IST</p> : null}
+            {entry.checked_in_at ? <p className="mt-1 text-sm text-muted-foreground">Checked in {formatInstantDateTime(new Date(entry.checked_in_at))} Riyadh time</p> : null}
           </div>
           <div className="flex flex-wrap gap-2">
             {canCheckInToday ? <Button type="button" className="bg-status-confirmed-bg text-status-confirmed hover:bg-primary hover:text-primary-foreground" onClick={() => void runAction(entry.appointment_id, (token) => checkInReceptionAppointment(token, entry.appointment_id))} disabled={pending}><Check aria-hidden="true" className="size-4" /> Check In</Button> : null}
@@ -159,10 +154,10 @@ export function ReceptionistDashboard() {
           <div className="mt-5 grid gap-3 border-t border-border pt-4">
             <div className="flex items-center justify-between gap-3"><h3 className="font-semibold text-foreground">Reschedule appointment</h3><Button type="button" variant="ghost" size="sm" onClick={() => { setReschedulingId(null); setSlots([]); setSelectedSlot(""); }}><X aria-hidden="true" className="size-4" /> Close</Button></div>
             <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">Choose an available date, then select a time · IST</p>
+              <p className="text-sm text-muted-foreground">Choose an available date, then select a time · Riyadh time</p>
               {pending && !slots.length ? <p className="text-sm text-muted-foreground" role="status">Loading availability…</p> : null}
               {!pending && !slots.length ? <p className="text-sm text-muted-foreground">No available dates in this month.</p> : null}
-              <AppointmentAvailabilityCalendar slots={slots} month={rescheduleMonth || todayInIndia().slice(0, 7)} selectedDate={rescheduleDate} onSelectDate={(day) => { setRescheduleDate(day); setSelectedSlot(""); }} onShiftMonth={(month) => void shiftRescheduleMonth(entry, month)} />
+              <AppointmentAvailabilityCalendar slots={slots} month={rescheduleMonth || todayInClinic().slice(0, 7)} selectedDate={rescheduleDate} onSelectDate={(day) => { setRescheduleDate(day); setSelectedSlot(""); }} onShiftMonth={(month) => void shiftRescheduleMonth(entry, month)} />
               {slots.filter((slot) => slot.date === rescheduleDate).length ? <label className="block text-sm font-medium">Available time<Select value={selectedSlot} onValueChange={setSelectedSlot}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Choose a time" /></SelectTrigger><SelectContent>{slots.filter((slot) => slot.date === rescheduleDate).map((slot) => <SelectItem key={slot.id} value={slot.id}>{formatTime(slot.start_time)}–{formatTime(slot.end_time)}</SelectItem>)}</SelectContent></Select></label> : null}
             </div>
             <div className="flex flex-wrap items-end gap-2">

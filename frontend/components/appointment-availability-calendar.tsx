@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { formatDateOnly } from "@/lib/date-format";
+import { clinicDateTime, formatDateOnly } from "@/lib/date-format";
 import type { AvailabilitySlot } from "@/lib/profile-api";
 
 function monthDays(month: string) {
@@ -13,9 +13,8 @@ function monthDays(month: string) {
   return cells;
 }
 
-function todayInIndia() {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map(({ type, value }) => [type, value]));
-  return `${parts.year}-${parts.month}-${parts.day}`;
+function todayInClinic() {
+  return clinicDateTime().date;
 }
 
 function formatDate(date: string) {
@@ -41,7 +40,7 @@ export function AppointmentAvailabilityCalendar({ slots, month, selectedDate, on
 }) {
   const counts = new Map<string, number>();
   for (const slot of slots) counts.set(slot.date, (counts.get(slot.date) ?? 0) + 1);
-  const today = todayInIndia();
+  const today = todayInClinic();
   const todayMonth = today.slice(0, 7);
   return (
     <div className="mt-4 rounded-xl border border-border p-3" aria-label="Appointment availability calendar">

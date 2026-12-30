@@ -18,11 +18,14 @@ function handle(operation, dispatchAfterCommit = false) {
 
 module.exports = {
   patient: handle((_request, response) => queueService.patientAppointmentQueue(response.locals.database, response.locals.user, response.locals.params.appointmentId)),
-  doctor: handle((_request, response) => queueService.appointmentQueue(response.locals.database, response.locals.user, null, response.locals.query.date || new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()), env.APPLICATION_TIMEZONE || "Asia/Kolkata")),
-  receptionist: handle((_request, response) => queueService.appointmentQueue(response.locals.database, response.locals.user, response.locals.query.doctor_id || null, response.locals.query.date, env.APPLICATION_TIMEZONE || "Asia/Kolkata")),
-  checkIn: handle((_request, response) => queueService.checkIn(response.locals.database, response.locals.user, response.locals.params.appointmentId, env.APPLICATION_TIMEZONE || "Asia/Kolkata"), true),
-  noShow: handle((_request, response) => queueService.markNoShow(response.locals.database, response.locals.user, response.locals.params.appointmentId, env.APPLICATION_TIMEZONE || "Asia/Kolkata")),
-  callNext: handle((_request, response) => queueService.callNext(response.locals.database, response.locals.user, response.locals.query.date, env.APPLICATION_TIMEZONE || "Asia/Kolkata"), true),
+  doctor: handle((_request, response) => {
+    const timeZone = response.locals.applicationTimezone || env.APPLICATION_TIMEZONE;
+    return queueService.appointmentQueue(response.locals.database, response.locals.user, null, response.locals.query.date || new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date()), timeZone);
+  }),
+  receptionist: handle((_request, response) => queueService.appointmentQueue(response.locals.database, response.locals.user, response.locals.query.doctor_id || null, response.locals.query.date, response.locals.applicationTimezone || env.APPLICATION_TIMEZONE)),
+  checkIn: handle((_request, response) => queueService.checkIn(response.locals.database, response.locals.user, response.locals.params.appointmentId, response.locals.applicationTimezone || env.APPLICATION_TIMEZONE), true),
+  noShow: handle((_request, response) => queueService.markNoShow(response.locals.database, response.locals.user, response.locals.params.appointmentId, response.locals.applicationTimezone || env.APPLICATION_TIMEZONE)),
+  callNext: handle((_request, response) => queueService.callNext(response.locals.database, response.locals.user, response.locals.query.date, response.locals.applicationTimezone || env.APPLICATION_TIMEZONE), true),
   async complete(request, response, next) {
     try {
       const appointment = await appointmentService.completeAppointment(response.locals.database, response.locals.user, response.locals.params.appointmentId);

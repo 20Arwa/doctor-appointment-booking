@@ -53,7 +53,7 @@ function failForProtectedAppointments(response, appointments) {
   response.status(409).json({
     error: {
       code: PROTECTED_APPOINTMENT_CODE,
-      message: `This change affects a confirmed appointment starting within six hours (${first.date} at ${first.start_time} IST).`,
+      message: `This change affects a confirmed appointment starting within six hours (${first.date} at ${first.start_time} Riyadh time).`,
       details: { protected_appointments: details },
     },
   });

@@ -6,29 +6,16 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { getAppointments, getPatientQueue, type PatientAppointment, type PatientQueue } from "@/lib/profile-api";
 import { QueueStatusBadge } from "@/components/queue-status-badge";
-import { formatInstantDate } from "@/lib/date-format";
-
-const APPLICATION_TIME_ZONE = "Asia/Kolkata";
-
-function appointmentStart(appointment: PatientAppointment) {
-  const instant = new Date(`${appointment.date}T${appointment.start_time}+05:30`);
-  return Number.isNaN(instant.getTime()) ? null : instant;
-}
-
-function appointmentEnd(appointment: PatientAppointment) {
-  const instant = new Date(`${appointment.date}T${appointment.end_time}+05:30`);
-  return Number.isNaN(instant.getTime()) ? null : instant;
-}
+import { compareClinicWallTime, formatClinicWallTime, formatDateOnly, isClinicWallTimeAfter } from "@/lib/date-format";
 
 function isUpcoming(appointment: PatientAppointment, now: number) {
-  const end = appointmentEnd(appointment);
-  return appointment.status === "confirmed" && end !== null && end.getTime() > now;
+  return appointment.status === "confirmed" && isClinicWallTimeAfter(appointment.date, appointment.end_time, now);
 }
 
 function isPast(appointment: PatientAppointment, now: number) {
   if (appointment.status === "completed") return true;
-  const end = appointment.status === "confirmed" ? appointmentEnd(appointment) : null;
-  return end !== null && end.getTime() <= now;
+  const comparison = appointment.status === "confirmed" ? compareClinicWallTime(appointment.date, appointment.end_time, now) : null;
+  return comparison !== null && comparison <= 0;
 }
 
 function getCounts(appointments: PatientAppointment[], now: number) {
@@ -37,14 +24,6 @@ function getCounts(appointments: PatientAppointment[], now: number) {
     past: appointments.filter((appointment) => isPast(appointment, now)).length,
     cancelled: appointments.filter((appointment) => appointment.status === "cancelled").length,
   };
-}
-
-function formatAppointmentDate(instant: Date) {
-  return formatInstantDate(instant, APPLICATION_TIME_ZONE);
-}
-
-function formatAppointmentTime(instant: Date) {
-  return new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: APPLICATION_TIME_ZONE }).format(instant);
 }
 
 function appointmentStatusClass(status: PatientAppointment["status"]) {
@@ -87,10 +66,11 @@ export function PatientDashboardContent() {
   }, [getToken, retryKey]);
 
   const upcoming = useMemo(() => now === null ? [] : appointments
-    .filter((appointment) => appointment.status === "confirmed")
-    .map((appointment) => ({ appointment, instant: appointmentStart(appointment), end: appointmentEnd(appointment) }))
-    .filter((entry): entry is { appointment: PatientAppointment; instant: Date; end: Date } => entry.instant !== null && entry.end !== null && entry.end.getTime() > now && entry.instant.getTime() > now)
-    .sort((first, second) => first.instant.getTime() - second.instant.getTime()), [appointments, now]);
+    .filter((appointment) => appointment.status === "confirmed"
+      && isClinicWallTimeAfter(appointment.date, appointment.start_time, now)
+      && isClinicWallTimeAfter(appointment.date, appointment.end_time, now))
+    .sort((first, second) => `${first.date}T${first.start_time}`.localeCompare(`${second.date}T${second.start_time}`))
+    .map((appointment) => ({ appointment })), [appointments, now]);
   const next = upcoming[0] ?? null;
   const queueAppointments = useMemo(() => now === null ? [] : appointments
     .filter((appointment) => appointment.status === "confirmed")
@@ -98,7 +78,7 @@ export function PatientDashboardContent() {
       const status = queues[appointment.id]?.status;
       return status === "not_checked_in" || status === "waiting" || status === "in_progress";
     })
-    .sort((first, second) => (appointmentStart(first)?.getTime() ?? 0) - (appointmentStart(second)?.getTime() ?? 0)), [appointments, now, queues]);
+    .sort((first, second) => `${first.date}T${first.start_time}`.localeCompare(`${second.date}T${second.start_time}`)), [appointments, now, queues]);
   const counts = now === null ? null : getCounts(appointments, now);
 
   useEffect(() => {
@@ -158,7 +138,7 @@ export function PatientDashboardContent() {
             : queue?.status === "waiting"
               ? <aside aria-label="Queue position" className="min-w-56 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-foreground">{queue.current_token ? <><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Now serving</p><p className="mt-0.5 text-lg font-semibold text-primary">Token {queue.current_token}</p><p className="mt-2 font-medium">Your position: {queue.position ?? "—"}</p><p className="text-muted-foreground">{queue.people_ahead ?? 0} people ahead</p></> : queue.position === 1 ? <><p className="text-lg font-semibold text-primary">You're next</p><p className="mt-1">No patients ahead</p></> : <><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Your queue position</p><p className="mt-0.5 text-lg font-semibold text-primary">Position {queue.position ?? "—"}</p><p className="text-muted-foreground">{queue.people_ahead ?? 0} people ahead</p></>}</aside>
               : null;
-          return <li key={appointment.id} className="py-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-semibold text-card-foreground">Dr. {appointment.doctor_first_name} {appointment.doctor_last_name}</p><p className="mt-1 text-sm text-muted-foreground">{formatAppointmentDate(appointmentStart(appointment)!)} · {formatAppointmentTime(appointmentStart(appointment)!)} IST</p><p className="mt-2 text-sm"><span className="font-medium text-foreground">Token Number:</span> {queue!.token_number}</p><QueueStatusBadge className="mt-2" status={queue!.status} /></div>{queueSummary}</div></li>;
+          return <li key={appointment.id} className="py-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-semibold text-card-foreground">Dr. {appointment.doctor_first_name} {appointment.doctor_last_name}</p><p className="mt-1 text-sm text-muted-foreground">{formatDateOnly(appointment.date)} · {formatClinicWallTime(appointment.start_time)} Riyadh time</p><p className="mt-2 text-sm"><span className="font-medium text-foreground">Token Number:</span> {queue!.token_number}</p><QueueStatusBadge className="mt-2" status={queue!.status} /></div>{queueSummary}</div></li>;
         })}</ul> : null}
       </section>
 
@@ -187,8 +167,8 @@ export function PatientDashboardContent() {
               <p className="mt-1 text-base font-medium text-primary">{next.appointment.specialty}</p>
               <span className={`mt-3 inline-flex rounded-full px-3 py-1 text-xs font-semibold ${appointmentStatusClass(next.appointment.status)}`}>Confirmed</span>
               <div className="mt-5 flex flex-wrap gap-x-6 gap-y-3 text-sm text-muted-foreground">
-                <span className="inline-flex items-center gap-2"><CalendarDays aria-hidden="true" className="size-4 text-primary" />{formatAppointmentDate(next.instant)}</span>
-                <span className="inline-flex items-center gap-2"><Clock3 aria-hidden="true" className="size-4 text-primary" />{formatAppointmentTime(next.instant)} IST</span>
+                <span className="inline-flex items-center gap-2"><CalendarDays aria-hidden="true" className="size-4 text-primary" />{formatDateOnly(next.appointment.date)}</span>
+                <span className="inline-flex items-center gap-2"><Clock3 aria-hidden="true" className="size-4 text-primary" />{formatClinicWallTime(next.appointment.start_time)} Riyadh time</span>
               </div>
             </div>
             <Link href="/patient/appointments" className="inline-flex min-h-10 items-center justify-center rounded-lg border border-border px-4 text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Manage appointment</Link>

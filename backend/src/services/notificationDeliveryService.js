@@ -52,7 +52,7 @@ function validSmsPhone(phone) {
   return normalizeSmsPhone(phone) !== null;
 }
 
-function createNotificationDeliveryService({ database, emailNotificationService, smsNotificationService, timeZone = "Asia/Kolkata", logger = console }) {
+function createNotificationDeliveryService({ database, emailNotificationService, smsNotificationService, timeZone = "Asia/Riyadh", logger = console }) {
   function logTrackingFailure(operation) {
     logger.error("Notification delivery tracking failed", { operation, reason: "database_error" });
   }

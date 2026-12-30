@@ -101,6 +101,26 @@ describe("patient payment history UI", () => {
     assert.equal(refundStatusLabel("failed"), "Failed");
   });
 
+  it("formats payment and refund instants in Riyadh while preserving appointment wall time", () => {
+    const originalTimeZone = process.env.TZ;
+    let utcBrowserMarkup;
+    try {
+      process.env.TZ = "UTC";
+      utcBrowserMarkup = render({ payments: [payment], loading: false, error: null, onRetry() {} });
+      process.env.TZ = "America/Los_Angeles";
+      const westCoastBrowserMarkup = render({ payments: [payment], loading: false, error: null, onRetry() {} });
+
+      assert.equal(westCoastBrowserMarkup, utcBrowserMarkup);
+      assert.match(utcBrowserMarkup, /25 Oct 2026 · 11:00 am/);
+      assert.match(utcBrowserMarkup, /26 Oct 2026 · 10:00 AM Riyadh time/);
+      assert.match(utcBrowserMarkup, /25 Oct 2026 · 11:05 am/);
+      assert.doesNotMatch(utcBrowserMarkup, /IST|\+05:30/);
+    } finally {
+      if (originalTimeZone === undefined) delete process.env.TZ;
+      else process.env.TZ = originalTimeZone;
+    }
+  });
+
   it("uses the success treatment for a fully refunded payment and completed refund", () => {
     const markup = render({
       payments: [{ ...payment, status: "refunded", refunds: [payment.refunds[0]] }],

@@ -1,3 +1,5 @@
+const { DEFAULT_APPLICATION_TIME_ZONE } = require("../utils/schedulingTime");
+
 const CANDIDATE_SQL = `
   SELECT a.id, a.scheduled_date::text AS date,
          a.scheduled_start_time::text AS start_time,
@@ -22,7 +24,7 @@ function reminderSmsMessage(reminderType, appointment) {
   return `Reminder: your ${lead} appointment with ${doctor} is ${appointment.date} at ${String(appointment.start_time || "").slice(0, 5)}.`;
 }
 
-function createAppointmentReminderService({ database, inAppNotificationService, notificationDeliveryService, timeZone = "Asia/Kolkata", logger = console }) {
+function createAppointmentReminderService({ database, inAppNotificationService, notificationDeliveryService, timeZone = DEFAULT_APPLICATION_TIME_ZONE, logger = console }) {
   return {
     async run() {
       const window = "5 minutes";

@@ -21,20 +21,12 @@ import { notifyInAppNotificationsChanged, notifySuccess } from "@/lib/notificati
 import { AppShellLoading } from "@/components/app-shell-loading";
 import { CheckoutReturnNotice, type CheckoutReturnState } from "@/components/checkout-return-notice";
 import { cancelAppointmentPaymentOrder, createAppointmentPaymentOrder, getAppointmentPaymentStatus, getDoctor, getDoctorSlots, getPatientQueue, ProfileApiError, type AvailabilitySlot, type DirectoryDoctor, type PatientAppointment } from "@/lib/profile-api";
-import { dateNavigationTarget, formatDateOnly } from "@/lib/date-format";
+import { clinicDateTime, dateNavigationTarget, formatClinicWallTime, formatDateOnly } from "@/lib/date-format";
 
-const APPLICATION_TIME_ZONE = "Asia/Kolkata";
 const inrFormatter = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 
 function dateInApplicationZone(date: Date) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    timeZone: APPLICATION_TIME_ZONE,
-  }).formatToParts(date);
-  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
-  return `${values.year}-${values.month}-${values.day}`;
+  return clinicDateTime(date).date;
 }
 
 function getMonthRange(month: string) {
@@ -63,13 +55,8 @@ function shiftMonth(month: string, offset: number) {
 }
 
 function applicationDateTime(date = new Date()) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: APPLICATION_TIME_ZONE,
-    year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  }).formatToParts(date);
-  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
-  return { date: `${values.year}-${values.month}-${values.day}`, time: `${values.hour}:${values.minute}` };
+  const local = clinicDateTime(date);
+  return { date: local.date, time: local.time.slice(0, 5) };
 }
 
 function isBookableInMonth(slot: AvailabilitySlot, from: string, to: string, now: { date: string; time: string }) {
@@ -83,11 +70,7 @@ function formatSlotDate(date: string) {
   return formatDateOnly(date);
 }
 
-function formatSlotTime(time: string) {
-  const [hourText, minute] = time.split(":");
-  const hour = Number(hourText);
-  return `${hour % 12 || 12}:${minute} ${hour >= 12 ? "PM" : "AM"}`;
-}
+function formatSlotTime(time: string) { return formatClinicWallTime(time); }
 
 function formatBookingError(error: unknown) {
   if (error instanceof ProfileApiError && error.code === "DUPLICATE_BOOKING") {
@@ -406,7 +389,7 @@ export function DoctorBookingPage({ doctorId }: { doctorId: string }) {
                 <h2 id="booking-confirmation-title" className="text-xl font-semibold text-card-foreground">Appointment confirmed</h2>
               </div>
               <p className="mt-4 text-foreground">Dr. {confirmation.doctor_first_name} {confirmation.doctor_last_name} · {confirmation.specialty}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{formatSlotDate(confirmation.date)} at {formatSlotTime(confirmation.start_time)} IST</p>
+              <p className="mt-1 text-sm text-muted-foreground">{formatSlotDate(confirmation.date)} at {formatSlotTime(confirmation.start_time)} Riyadh time</p>
               <p className="mt-3 font-semibold text-foreground">Token Number: {confirmationToken ?? "Loading…"}</p>
               <p className="mt-3 text-sm text-muted-foreground">Confirmation ID: {confirmation.id}</p>
             </section>
@@ -431,7 +414,7 @@ export function DoctorBookingPage({ doctorId }: { doctorId: string }) {
                     {selectedDaySlots.map((slot) => (
                       <label key={slot.id} className={`flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border p-4 transition-colors focus-within:ring-2 focus-within:ring-ring ${selectedSlotId === slot.id ? "border-primary bg-secondary/60" : "border-border bg-background hover:bg-muted/60"}`}>
                         <input className="size-4 accent-primary" type="radio" name="availability" value={slot.id} checked={selectedSlotId === slot.id} onChange={() => { setSelectedSlotId(slot.id); setBookingError(null); }} />
-                        <span className="min-w-0"><span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${slot.mode === "wave" ? "bg-secondary text-secondary-foreground" : "bg-muted text-muted-foreground"}`}>{slot.mode === "wave" ? "Wave" : "Stream"}</span><span className="mt-1 block text-sm text-muted-foreground">{slot.mode === "stream" ? "Continuous window · " : ""}{formatSlotTime(slot.start_time)}–{formatSlotTime(slot.end_time)} IST</span>{slot.remaining_capacity != null && slot.capacity != null ? <span className="mt-1 block text-xs text-muted-foreground">{slot.remaining_capacity} of {slot.capacity} places remaining{slot.mode === "stream" ? " in this window" : " in this slot"}</span> : null}</span>
+                        <span className="min-w-0"><span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${slot.mode === "wave" ? "bg-secondary text-secondary-foreground" : "bg-muted text-muted-foreground"}`}>{slot.mode === "wave" ? "Wave" : "Stream"}</span><span className="mt-1 block text-sm text-muted-foreground">{slot.mode === "stream" ? "Continuous window · " : ""}{formatSlotTime(slot.start_time)}–{formatSlotTime(slot.end_time)} Riyadh time</span>{slot.remaining_capacity != null && slot.capacity != null ? <span className="mt-1 block text-xs text-muted-foreground">{slot.remaining_capacity} of {slot.capacity} places remaining{slot.mode === "stream" ? " in this window" : " in this slot"}</span> : null}</span>
                       </label>
                     ))}
                   </div>
@@ -475,7 +458,7 @@ export function DoctorBookingPage({ doctorId }: { doctorId: string }) {
                   </div>
                   <div>
                     <dt className="text-muted-foreground">Appointment time</dt>
-                    <dd className="mt-1 font-medium text-foreground">{formatSlotDate(selectedSlot.date)} · {formatSlotTime(selectedSlot.start_time)}–{formatSlotTime(selectedSlot.end_time)} IST</dd>
+                    <dd className="mt-1 font-medium text-foreground">{formatSlotDate(selectedSlot.date)} · {formatSlotTime(selectedSlot.start_time)}–{formatSlotTime(selectedSlot.end_time)} Riyadh time</dd>
                   </div>
                   <div>
                     <dt className="text-muted-foreground">Consultation fee</dt>

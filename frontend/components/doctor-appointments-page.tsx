@@ -10,13 +10,12 @@ import { completeDoctorAppointment, doctorRescheduleAppointment, getAppointment,
 import { notifyError, notifyInAppNotificationsChanged, notifySuccess } from "@/lib/notifications";
 import { useAppointmentHistory } from "@/components/use-appointment-history";
 import { AppointmentAvailabilityCalendar } from "@/components/appointment-availability-calendar";
-import { formatDateOnly } from "@/lib/date-format";
+import { clinicDateTime, formatClinicWallTime, formatDateOnly, isClinicWallTimeAfter } from "@/lib/date-format";
 import { Badge } from "@/components/ui/badge";
 import { QueueStatusBadge } from "@/components/queue-status-badge";
 
-function todayInIndia() {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map(({ type, value }) => [type, value]));
-  return `${parts.year}-${parts.month}-${parts.day}`;
+function todayInClinic() {
+  return clinicDateTime().date;
 }
 
 function monthRange(month: string) {
@@ -24,29 +23,24 @@ function monthRange(month: string) {
   return { from: `${month}-01`, to: new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10) };
 }
 
-function appointmentInstant(appointment: Pick<PatientAppointment, "date" | "end_time">) {
-  const instant = new Date(`${appointment.date}T${appointment.end_time}+05:30`);
-  return Number.isNaN(instant.getTime()) ? null : instant;
+function appointmentIsAfterNow(appointment: Pick<PatientAppointment, "date" | "end_time">, now: number) {
+  return isClinicWallTimeAfter(appointment.date, appointment.end_time, now);
 }
 
 function patientAge(dateOfBirth: string | null | undefined, now: number) {
   if (!dateOfBirth) return null;
   const [year, month, day] = dateOfBirth.split("-").map(Number);
   if (!year || !month || !day) return null;
-  const today = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(now)).map(({ type, value }) => [type, Number(value)]));
-  if (year > today.year || year === today.year && (month > today.month || month === today.month && day > today.day)) return null;
-  return today.year - year - (today.month < month || today.month === month && today.day < day ? 1 : 0);
+  const [todayYear, todayMonth, todayDay] = clinicDateTime(now).date.split("-").map(Number);
+  if (year > todayYear || year === todayYear && (month > todayMonth || month === todayMonth && day > todayDay)) return null;
+  return todayYear - year - (todayMonth < month || todayMonth === month && todayDay < day ? 1 : 0);
 }
 
 function formatDate(date: string) {
   return formatDateOnly(date);
 }
 
-function formatTime(time: string) {
-  const [hourText, minute] = time.split(":");
-  const hour = Number(hourText);
-  return `${hour % 12 || 12}:${minute} ${hour >= 12 ? "PM" : "AM"}`;
-}
+function formatTime(time: string) { return formatClinicWallTime(time); }
 
 function appointmentMonthDates(month: string) {
   const [year, monthNumber] = month.split("-").map(Number);
@@ -63,7 +57,7 @@ export function DoctorAppointmentsPage() {
   const searchParams = useSearchParams();
   const appointmentFromNotification = searchParams.get("appointment");
   const linkedAgendaDate = searchParams.get("date");
-  const initialAgendaDate = linkedAgendaDate && /^\d{4}-\d{2}-\d{2}$/.test(linkedAgendaDate) ? linkedAgendaDate : todayInIndia();
+  const initialAgendaDate = linkedAgendaDate && /^\d{4}-\d{2}-\d{2}$/.test(linkedAgendaDate) ? linkedAgendaDate : todayInClinic();
   const { appointments, setAppointments, loading, error, history, retry, loadMore } = useAppointmentHistory();
   const requestedNotificationAppointment = useRef<string | null>(null);
   const notificationRequestInFlight = useRef<{ appointmentId: string } | null>(null);
@@ -76,8 +70,8 @@ export function DoctorAppointmentsPage() {
   const [rescheduleId, setRescheduleId] = useState<string | null>(null);
   const [rescheduleSlots, setRescheduleSlots] = useState<AvailabilitySlot[]>([]);
   const [rescheduleSlotsLoading, setRescheduleSlotsLoading] = useState(false);
-  const [rescheduleMonth, setRescheduleMonth] = useState(() => todayInIndia().slice(0, 7));
-  const [rescheduleDate, setRescheduleDate] = useState(todayInIndia());
+  const [rescheduleMonth, setRescheduleMonth] = useState(() => todayInClinic().slice(0, 7));
+  const [rescheduleDate, setRescheduleDate] = useState(todayInClinic());
   const [selectedSlotId, setSelectedSlotId] = useState("");
   const [rescheduleError, setRescheduleError] = useState<string | null>(null);
   const [assistedRequests, setAssistedRequests] = useState<AssistedDoctorRequest[]>([]);
@@ -170,12 +164,10 @@ export function DoctorAppointmentsPage() {
 
   const now = currentTime ?? 0;
   const scheduled = appointments.filter((appointment) => appointment.status === "confirmed" && (() => {
-    const instant = appointmentInstant(appointment);
-    return instant !== null && instant.getTime() > now;
-  })()).sort((first, second) => (appointmentInstant(first)?.getTime() ?? 0) - (appointmentInstant(second)?.getTime() ?? 0));
+    return appointmentIsAfterNow(appointment, now);
+  })()).sort((first, second) => `${first.date}T${first.start_time}`.localeCompare(`${second.date}T${second.start_time}`));
   const past = appointments.filter((appointment) => appointment.status !== "cancelled" && (() => {
-    const instant = appointmentInstant(appointment);
-    return appointment.status === "completed" || instant !== null && instant.getTime() <= now;
+    return appointment.status === "completed" || !appointmentIsAfterNow(appointment, now);
   })()).sort((first, second) =>
     `${second.date}T${second.start_time}`.localeCompare(`${first.date}T${first.start_time}`)
     || second.id.localeCompare(first.id));
@@ -251,9 +243,9 @@ export function DoctorAppointmentsPage() {
     clearNotificationFocus();
     setRescheduleId(appointment.id);
     setSelectedSlotId("");
-    const month = todayInIndia().slice(0, 7);
+    const month = todayInClinic().slice(0, 7);
     setRescheduleMonth(month);
-    setRescheduleDate(todayInIndia());
+    setRescheduleDate(todayInClinic());
     await loadRescheduleSlots(appointment, month);
   }
 
@@ -324,7 +316,7 @@ export function DoctorAppointmentsPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <p className="font-medium text-foreground">{request.patient_first_name} {request.patient_last_name}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{formatDate(request.previous_date)} · {formatTime(request.previous_start_time)}–{formatTime(request.previous_end_time)} IST</p>
+          <p className="mt-1 text-sm text-muted-foreground">{formatDate(request.previous_date)} · {formatTime(request.previous_start_time)}–{formatTime(request.previous_end_time)} Riyadh time</p>
           <p className="mt-1 text-xs text-muted-foreground">{request.mode === "wave" ? "Wave" : "Stream"} · {request.suggestion_count > 0 ? `${request.suggestion_count} saved alternative${request.suggestion_count === 1 ? "" : "s"}` : "No saved alternatives"}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3 sm:justify-end">
@@ -453,7 +445,7 @@ function AppointmentGroup({ notificationFocusId, title, empty, appointments, que
                   ].filter(Boolean).join(" · ") || "No patient details provided"}</p>
                   <div className="mt-4 flex flex-wrap items-center gap-2 text-sm text-foreground">
                     <CalendarClock aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                    <span>{formatDate(appointment.date)} · {formatTime(appointment.start_time)}–{formatTime(appointment.end_time)} IST</span>
+                    <span>{formatDate(appointment.date)} · {formatTime(appointment.start_time)}–{formatTime(appointment.end_time)} Riyadh time</span>
                     <Link href={`/doctor/availability?date=${encodeURIComponent(appointment.date)}&time=${encodeURIComponent(appointment.start_time.slice(0,5))}`} className="font-medium text-primary underline-offset-4 hover:underline">View schedule</Link>
                   </div>
                   {queueEntries[appointment.id] ? <Badge className="mt-2 bg-secondary text-secondary-foreground">Token {queueEntries[appointment.id].token_number}</Badge> : null}
@@ -482,7 +474,7 @@ function AppointmentGroup({ notificationFocusId, title, empty, appointments, que
                     size="sm"
                     disabled={activeAppointment !== null}
                     onClick={() => onComplete(appointment)}
-                    hidden={(appointmentInstant(appointment)?.getTime() ?? Infinity) > now}
+                    hidden={appointmentIsAfterNow(appointment, now)}
                   >
                     <CheckCircle2 aria-hidden="true" className="size-4" />
                     {activeAppointment === appointment.id
@@ -494,13 +486,13 @@ function AppointmentGroup({ notificationFocusId, title, empty, appointments, que
                 {rescheduleId === appointment.id ? (
                   <div className="mt-3 rounded-xl border border-border bg-background p-4" aria-label="Choose a replacement appointment time">
                     <div className="flex items-center justify-between gap-3"><h3 className="font-semibold text-foreground">Choose a new time</h3><button type="button" onClick={onCloseReschedule} className="rounded px-2 py-1 text-sm text-muted-foreground hover:bg-muted">Close</button></div>
-                    <p className="mt-1 text-xs text-muted-foreground">Choose an available date, then select a time · IST</p>
-                    <div className="mt-3 rounded-lg border border-primary/50 bg-secondary/40 p-3"><Badge className="bg-primary text-primary-foreground">Current Appointment</Badge><p className="mt-2 text-sm font-medium text-foreground">{formatDate(appointment.date)} · {formatTime(appointment.start_time)}–{formatTime(appointment.end_time)} IST</p><p className="mt-1 text-xs text-muted-foreground">This occupied slot is shown for reference and cannot be selected as a replacement.</p></div>
+                    <p className="mt-1 text-xs text-muted-foreground">Choose an available date, then select a time · Riyadh time</p>
+                    <div className="mt-3 rounded-lg border border-primary/50 bg-secondary/40 p-3"><Badge className="bg-primary text-primary-foreground">Current Appointment</Badge><p className="mt-2 text-sm font-medium text-foreground">{formatDate(appointment.date)} · {formatTime(appointment.start_time)}–{formatTime(appointment.end_time)} Riyadh time</p><p className="mt-1 text-xs text-muted-foreground">This occupied slot is shown for reference and cannot be selected as a replacement.</p></div>
                     {rescheduleSlotsLoading ? <p className="mt-4 text-sm text-muted-foreground" role="status">Loading available times…</p> : null}
                     {!rescheduleSlotsLoading && rescheduleError ? <div className="mt-4 rounded-lg bg-destructive/5 p-3" role="alert"><p className="text-sm text-destructive">{rescheduleError}</p><button type="button" onClick={() => onBeginReschedule(appointment)} className="mt-3 inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium text-foreground hover:bg-muted">Refresh available times</button></div> : null}
                     {!rescheduleSlotsLoading && !rescheduleError && rescheduleSlots.length === 0 ? <p className="mt-4 text-sm text-muted-foreground">No replacement times are available for this doctor.</p> : null}
                     {!rescheduleSlotsLoading && !rescheduleError ? <AppointmentAvailabilityCalendar slots={rescheduleSlots} month={rescheduleMonth} selectedDate={rescheduleDate} onSelectDate={onSelectDate} onShiftMonth={(month) => onShiftMonth(appointment, month)} /> : null}
-                    {!rescheduleSlotsLoading && !rescheduleError && dateSlots.length > 0 ? <fieldset className="mt-4 grid gap-2 sm:grid-cols-2"><legend className="sr-only">Available replacement times</legend>{dateSlots.map((slot) => <label key={slot.id} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm ${selectedSlotId === slot.id ? "border-primary bg-secondary/60" : "border-border hover:bg-muted/60"}`}><input type="radio" name={`doctor-reschedule-${appointment.id}`} value={slot.id} checked={selectedSlotId === slot.id} onChange={() => onSelectSlot(slot.id)} className="size-4 accent-primary" /><span><span className="block font-medium text-foreground">{slot.mode === "stream" ? "Stream · Continuous window" : appointment.appointment_duration_minutes ? `WAVE · ${appointment.appointment_duration_minutes}-minute slot` : "Wave"}</span><span className="text-muted-foreground">{formatTime(slot.start_time)}–{formatTime(slot.end_time)} IST</span><span className="mt-1 block text-xs text-muted-foreground">{slot.capacity != null && slot.remaining_capacity != null ? `${slot.remaining_capacity} of ${slot.capacity} places remaining` : "Capacity information unavailable."}</span></span></label>)}</fieldset> : null}
+                    {!rescheduleSlotsLoading && !rescheduleError && dateSlots.length > 0 ? <fieldset className="mt-4 grid gap-2 sm:grid-cols-2"><legend className="sr-only">Available replacement times</legend>{dateSlots.map((slot) => <label key={slot.id} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm ${selectedSlotId === slot.id ? "border-primary bg-secondary/60" : "border-border hover:bg-muted/60"}`}><input type="radio" name={`doctor-reschedule-${appointment.id}`} value={slot.id} checked={selectedSlotId === slot.id} onChange={() => onSelectSlot(slot.id)} className="size-4 accent-primary" /><span><span className="block font-medium text-foreground">{slot.mode === "stream" ? "Stream · Continuous window" : appointment.appointment_duration_minutes ? `WAVE · ${appointment.appointment_duration_minutes}-minute slot` : "Wave"}</span><span className="text-muted-foreground">{formatTime(slot.start_time)}–{formatTime(slot.end_time)} Riyadh time</span><span className="mt-1 block text-xs text-muted-foreground">{slot.capacity != null && slot.remaining_capacity != null ? `${slot.remaining_capacity} of ${slot.capacity} places remaining` : "Capacity information unavailable."}</span></span></label>)}</fieldset> : null}
                     <Button type="button" size="sm" disabled={!selectedSlotId || activeAppointment !== null || rescheduleSlotsLoading} onClick={() => onReschedule(appointment)} className="mt-4">{activeAppointment === appointment.id ? "Updating…" : "Save new time"}</Button>
                   </div>
                 ) : null}

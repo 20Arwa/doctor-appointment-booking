@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getInAppNotifications, markInAppNotificationRead, ProfileApiError, type InAppNotification } from "@/lib/profile-api";
 import { IN_APP_NOTIFICATIONS_CHANGED_EVENT } from "@/lib/notifications";
+import { CLINIC_TIME_ZONE, formatInstantDateTime } from "@/lib/date-format";
 
 export function NotificationBell({ role }: { role: "patient" | "doctor" | null }) {
   const { getToken } = useAuth();
@@ -100,7 +101,7 @@ export function NotificationBell({ role }: { role: "patient" | "doctor" | null }
     </button>
     {open && role && <section aria-label="Recent notifications" className="absolute right-0 top-12 z-50 max-h-[min(28rem,calc(100vh-5rem))] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-3 text-card-foreground shadow-xl">
       <div className="flex items-center justify-between px-2 py-1"><h2 className="font-semibold">Notifications</h2><Link onClick={() => setOpen(false)} href={`/${role}/notifications`} className="text-sm text-primary hover:underline">View all notifications</Link></div>
-      {error ? <p role="status" className="px-2 py-5 text-sm text-muted-foreground">Notifications are temporarily unavailable.</p> : notifications.length ? <ul className="mt-2 divide-y divide-border">{notifications.map((item) => <li key={item.id}><Link onClick={(event) => void openNotification(event, item)} href={`/${role}/appointments?appointment=${encodeURIComponent(item.appointment_id)}`} className={`block rounded-lg px-2 py-3 hover:bg-muted ${item.read_at ? "" : "bg-secondary/40"}`}><span className="block text-sm font-semibold">{item.title}</span><span className="mt-1 block text-sm text-muted-foreground">{item.message}</span><time className="mt-1 block text-xs text-muted-foreground" dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time></Link></li>)}</ul> : <p className="px-2 py-6 text-center text-sm text-muted-foreground">You’re all caught up.</p>}
+      {error ? <p role="status" className="px-2 py-5 text-sm text-muted-foreground">Notifications are temporarily unavailable.</p> : notifications.length ? <ul className="mt-2 divide-y divide-border">{notifications.map((item) => <li key={item.id}><Link onClick={(event) => void openNotification(event, item)} href={`/${role}/appointments?appointment=${encodeURIComponent(item.appointment_id)}`} className={`block rounded-lg px-2 py-3 hover:bg-muted ${item.read_at ? "" : "bg-secondary/40"}`}><span className="block text-sm font-semibold">{item.title}</span><span className="mt-1 block text-sm text-muted-foreground">{item.message}</span><time className="mt-1 block text-xs text-muted-foreground" dateTime={item.created_at}>{formatInstantDateTime(new Date(item.created_at), CLINIC_TIME_ZONE)}</time></Link></li>)}</ul> : <p className="px-2 py-6 text-center text-sm text-muted-foreground">You’re all caught up.</p>}
     </section>}
   </div>;
 }

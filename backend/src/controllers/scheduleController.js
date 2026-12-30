@@ -1,4 +1,5 @@
 const { localDateTime } = require("../utils/schedulingTime");
+const env = require("../config/env");
 const { eachDateInclusive } = require("../utils/dateOnly");
 const { findSchedulePeriodOverlap } = require("../services/schedulePeriodConflictService");
 const {
@@ -217,15 +218,16 @@ async function createSchedule(_request, response, next) {
         const existingStart = String(existing.start_time).slice(0, 5);
         const existingEnd = String(existing.end_time).slice(0, 5);
         await client.query("ROLLBACK");
-        return fail(response, 409, "SCHEDULE_PERIOD_CONFLICT", `Schedule overlaps ${weekday} ${existingStart}–${existingEnd} IST.`);
+        return fail(response, 409, "SCHEDULE_PERIOD_CONFLICT", `Schedule overlaps ${weekday} ${existingStart}–${existingEnd} Riyadh time.`);
       }
     }
-    const windows = generatedWindows(input, doctor.appointment_duration_minutes, response.locals.applicationTimezone || "Asia/Kolkata");
+    const timeZone = response.locals.applicationTimezone || env.APPLICATION_TIMEZONE;
+    const windows = generatedWindows(input, doctor.appointment_duration_minutes, timeZone);
     const generatedConflict = await findGeneratedAvailabilityConflict(client, id, input.request_id ?? null, windows);
     if (generatedConflict) {
       await client.query("ROLLBACK");
       return fail(response, 409, "GENERATED_AVAILABILITY_CONFLICT",
-        `Availability on ${generatedConflict.date} at ${generatedConflict.start_time}–${generatedConflict.end_time} IST overlaps existing availability or a confirmed appointment. The schedule was not saved.`);
+        `Availability on ${generatedConflict.date} at ${generatedConflict.start_time}–${generatedConflict.end_time} Riyadh time overlaps existing availability or a confirmed appointment. The schedule was not saved.`);
     }
     const inserted = await client.query(
       `INSERT INTO doctor_schedules (id, doctor_id, mode, recurrence_type, visibility, starts_on, ends_on, time_zone, wave_capacity_per_slot, stream_capacity_per_window)
@@ -235,7 +237,7 @@ async function createSchedule(_request, response, next) {
                  starts_on::text AS starts_on, ends_on::text AS ends_on, time_zone,
                  wave_capacity_per_slot, stream_capacity_per_window, active,
                  archived_at, created_at, updated_at`,
-      [input.request_id ?? null, id, input.mode, input.recurrence_type, input.visibility, input.starts_on ?? null, input.ends_on ?? null, response.locals.applicationTimezone || "Asia/Kolkata", input.wave_capacity_per_slot, input.stream_capacity_per_window],
+      [input.request_id ?? null, id, input.mode, input.recurrence_type, input.visibility, input.starts_on ?? null, input.ends_on ?? null, timeZone, input.wave_capacity_per_slot, input.stream_capacity_per_window],
     );
     let schedule = inserted.rows[0];
     if (!schedule && input.request_id) {
@@ -285,7 +287,7 @@ async function generateAvailability(_request, response, next) {
   const doctor = await owner(response, id);
   if (!doctor) return fail(response, 403, "FORBIDDEN", "Only the owning doctor may generate availability");
   const { from, to } = response.locals.body;
-  const now = localDateTime(response.locals.applicationTimezone || "Asia/Kolkata");
+  const now = localDateTime(response.locals.applicationTimezone || env.APPLICATION_TIMEZONE);
   if (from < now.date) return fail(response, 400, "DATE_IN_PAST", "Availability generation must start today or later");
   const client = await response.locals.database.connect();
   try {
@@ -438,7 +440,7 @@ async function createException(_request, response, next) {
       await client.query("SELECT id FROM availability WHERE schedule_id = $1 AND date = $2::date AND deleted_at IS NULL FOR UPDATE", [scheduleId, input.service_date]);
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [id]);
       const protectedCandidates = await findProtectedAppointmentsForScheduleDate(
-        client, scheduleId, input.service_date, response.locals.applicationTimezone || "Asia/Kolkata",
+        client, scheduleId, input.service_date, response.locals.applicationTimezone || env.APPLICATION_TIMEZONE,
       );
       const affectedProtectedAppointments = protectedCandidates.filter((appointment) =>
         appointmentAffectedByException(appointment, input.exception_type, input.periods));
@@ -483,7 +485,7 @@ async function createException(_request, response, next) {
            WHERE av.schedule_id = $1 AND av.date = $2::date AND av.deleted_at IS NULL
              AND appointment.status = 'confirmed'
              AND ((appointment.scheduled_date + appointment.scheduled_end_time) AT TIME ZONE $3) > NOW()`,
-          [scheduleId, input.service_date, response.locals.applicationTimezone || "Asia/Kolkata"],
+          [scheduleId, input.service_date, response.locals.applicationTimezone || env.APPLICATION_TIMEZONE],
         );
         const affectedConfirmedAppointment = confirmedAppointments.rows.some((appointment) =>
           appointmentAffectedByException(appointment, input.exception_type, input.periods));
@@ -541,7 +543,7 @@ async function createException(_request, response, next) {
         if (unsafeLegacy.rows[0]) {
           const row = unsafeLegacy.rows[0];
           await client.query("ROLLBACK");
-          return fail(response, 409, "SCHEDULE_EXCEPTION_AVAILABILITY_CONFLICT", `Cannot add hours on ${input.service_date}: existing availability ${row.start_time.slice(0, 5)}–${row.end_time.slice(0, 5)} IST has booking or payment history.`);
+          return fail(response, 409, "SCHEDULE_EXCEPTION_AVAILABILITY_CONFLICT", `Cannot add hours on ${input.service_date}: existing availability ${row.start_time.slice(0, 5)}–${row.end_time.slice(0, 5)} Riyadh time has booking or payment history.`);
         }
         const legacyRows = await client.query(
           `SELECT av.id FROM availability av
